@@ -1,0 +1,187 @@
+<Application x:Class="Cuttr.App.App" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:ui="clr-namespace:Cuttr.App.Controls" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <Application.Resources>
+    <ResourceDictionary><ResourceDictionary.MergedDictionaries><ResourceDictionary Source="ThemeControls.xaml"/></ResourceDictionary.MergedDictionaries>
+    <FontFamily x:Key="{x:Static SystemFonts.MessageFontFamilyKey}">Verdana</FontFamily>
+    <DataTemplate x:Key="WikiTopic"><TextBlock Text="{Binding Title}" TextWrapping="Wrap"/></DataTemplate>
+    <Style x:Key="WikiBranch" TargetType="TreeViewItem">
+      <Setter Property="Background" Value="{DynamicResource PanelBrush}"/>
+      <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
+      <Setter Property="Template"><Setter.Value>
+        <ControlTemplate TargetType="TreeViewItem">
+          <StackPanel>
+            <DockPanel x:Name="HeaderRow" Background="{TemplateBinding Background}">
+              <ToggleButton x:Name="Expand" DockPanel.Dock="Left" Width="22" Focusable="False"
+                            Style="{StaticResource StandardButton}" Padding="0" Content="▸" Background="{TemplateBinding Background}"
+                            IsChecked="{Binding IsExpanded,RelativeSource={RelativeSource TemplatedParent},Mode=TwoWay}"/>
+              <ui:InverseSurface x:Name="Surface" Padding="4,4" Body="{Binding Background.Color,RelativeSource={RelativeSource TemplatedParent}}"
+                                 Ink="{Binding Foreground.Color,RelativeSource={RelativeSource TemplatedParent}}">
+                <ContentPresenter x:Name="PART_Header" ContentSource="Header"/>
+              </ui:InverseSurface>
+            </DockPanel>
+            <Border x:Name="Children" Margin="10,0,0,0" Padding="3,0,0,0" Visibility="Collapsed"
+                    BorderThickness="1,0,0,0" BorderBrush="{DynamicResource BorderBrush}">
+              <ItemsPresenter/>
+            </Border>
+          </StackPanel>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsExpanded" Value="True">
+              <Setter TargetName="Children" Property="Visibility" Value="Visible"/>
+              <Setter TargetName="Expand" Property="Content" Value="▾"/>
+            </Trigger>
+            <Trigger Property="HasItems" Value="False"><Setter TargetName="Expand" Property="Visibility" Value="Hidden"/></Trigger>
+            <Trigger SourceName="HeaderRow" Property="IsMouseOver" Value="True"><Setter TargetName="Surface" Property="Active" Value="True"/></Trigger>
+            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Surface" Property="Active" Value="True"/></Trigger>
+            <Trigger Property="IsSelected" Value="True"><Setter TargetName="Surface" Property="Active" Value="True"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value></Setter>
+    </Style>
+    <Style TargetType="Window"><Setter Property="Background" Value="{DynamicResource WindowBrush}"/><Setter Property="Foreground" Value="{DynamicResource TextBrush}"/><Setter Property="FontFamily" Value="{DynamicResource {x:Static SystemFonts.MessageFontFamilyKey}}"/><Setter Property="FontSize" Value="13"/></Style>
+    <Style TargetType="TextBlock">
+      <Setter Property="TextOptions.TextFormattingMode" Value="Ideal"/>
+      <Setter Property="TextOptions.TextRenderingMode" Value="ClearType"/>
+    </Style>
+    <Style x:Key="LayerPromptButtonStyle" TargetType="Button" BasedOn="{StaticResource StandardButton}">
+      <Setter Property="HorizontalContentAlignment" Value="Left"/>
+    </Style>
+    <Style x:Key="RegionCreateSplitButtonStyle" TargetType="Button" BasedOn="{StaticResource StandardButton}">
+      <Setter Property="Padding" Value="8"/><Setter Property="FontSize" Value="12"/>
+    </Style>
+    <Style x:Key="RegionResolutionSplitButtonStyle" TargetType="Button" BasedOn="{StaticResource StandardButton}">
+      <Setter Property="Background" Value="{DynamicResource PanelBrush}"/>
+      <Setter Property="Foreground" Value="{DynamicResource AccentBrush}"/>
+      <Setter Property="Padding" Value="6,8"/><Setter Property="FontSize" Value="11"/>
+    </Style>
+    <Style TargetType="TextBox"><Setter Property="Background" Value="{DynamicResource WindowBrush}"/><Setter Property="Foreground" Value="{DynamicResource TextBrush}"/><Setter Property="CaretBrush" Value="{DynamicResource AccentBrush}"/><Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}"/><Setter Property="Padding" Value="9,7"/><Setter Property="SelectionBrush" Value="{DynamicResource HoverBrush}"/><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="TextBox"><Border x:Name="Shell" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"><ScrollViewer x:Name="PART_ContentHost"/></Border><ControlTemplate.Triggers><Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Shell" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/></Trigger><Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.4"/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter></Style>
+    <Style TargetType="ListBox">
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}"/>
+      <Setter Property="BorderThickness" Value="0"/>
+      <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled"/>
+      <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Auto"/>
+      <Setter Property="ScrollViewer.CanContentScroll" Value="True"/>
+      <!-- The Windows template replaces the background with SystemColors.ControlBrush
+           when disabled. Keep the chosen surface while loading disables list input. -->
+      <Setter Property="Template"><Setter.Value>
+        <ControlTemplate TargetType="ListBox">
+          <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                  BorderThickness="{TemplateBinding BorderThickness}" Padding="{TemplateBinding Padding}">
+            <ScrollViewer x:Name="PART_ScrollViewer" Focusable="False">
+              <ItemsPresenter/>
+            </ScrollViewer>
+          </Border>
+        </ControlTemplate>
+      </Setter.Value></Setter>
+    </Style>
+    <Style TargetType="ListBoxItem"><Setter Property="HorizontalContentAlignment" Value="Stretch"/><Setter Property="Padding" Value="6"/><Setter Property="Margin" Value="0,2"/><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem"><Border x:Name="B" Background="Transparent" Padding="{TemplateBinding Padding}"><ContentPresenter/></Border><ControlTemplate.Triggers><Trigger Property="IsSelected" Value="True"><Setter TargetName="B" Property="Background" Value="{DynamicResource HoverBrush}"/></Trigger><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="B" Property="BorderBrush" Value="{DynamicResource BorderBrush}"/><Setter TargetName="B" Property="BorderThickness" Value="1"/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter></Style>
+    <Style TargetType="ToolTip"><Setter Property="Background" Value="{DynamicResource ControlBrush}"/><Setter Property="Foreground" Value="{DynamicResource TextBrush}"/><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ToolTip"><Border Background="{TemplateBinding Background}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" Padding="9,6"><ContentPresenter/></Border></ControlTemplate></Setter.Value></Setter></Style>
+    <SolidColorBrush x:Key="TransparentBrush" Color="Transparent"/>
+    <Style x:Key="LayerActionButtonStyle" TargetType="Button" BasedOn="{StaticResource StandardButton}">
+      <Setter Property="Width" Value="20" />
+      <Setter Property="Height" Value="21" />
+      <Setter Property="Margin" Value="0,0,2,0" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="Background" Value="{DynamicResource PanelBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+    </Style>
+    <Style x:Key="LayerOrderViewStyle" TargetType="RadioButton" BasedOn="{StaticResource StandardButton}">
+      <Setter Property="FontSize" Value="12"/>
+      <Setter Property="Padding" Value="5"/>
+      <Setter Property="Margin" Value="0"/>
+      <Setter Property="Background" Value="{DynamicResource PanelBrush}"/>
+      <Style.Triggers><Trigger Property="IsChecked" Value="True">
+        <Setter Property="Background" Value="{DynamicResource HighlightFill}"/>
+        <Setter Property="Foreground" Value="{DynamicResource HighlightInk}"/>
+      </Trigger></Style.Triggers>
+    </Style>
+    <Style x:Key="LayerFocusToggleStyle" TargetType="ToggleButton" BasedOn="{StaticResource StandardButton}">
+      <Setter Property="Width" Value="34"/><Setter Property="Padding" Value="0"/>
+      <Setter Property="FontSize" Value="17"/>
+      <Setter Property="Background" Value="{DynamicResource PanelBrush}"/>
+      <Setter Property="Foreground" Value="{DynamicResource MutedBrush}"/>
+      <Style.Triggers><Trigger Property="IsChecked" Value="True">
+        <Setter Property="Background" Value="{DynamicResource HighlightFill}"/>
+        <Setter Property="Foreground" Value="{DynamicResource HighlightInk}"/>
+      </Trigger></Style.Triggers>
+    </Style>
+    <Style x:Key="AnchorReportGrip" TargetType="Thumb">
+      <Setter Property="Height" Value="14"/>
+      <Setter Property="Cursor" Value="SizeNS"/>
+      <Setter Property="Focusable" Value="True"/>
+      <Setter Property="Foreground" Value="{DynamicResource MutedBrush}"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Thumb">
+            <Border Background="{DynamicResource ControlBrush}">
+              <Border Width="28" Height="2" Background="{TemplateBinding Foreground}"/>
+            </Border>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+      <Style.Triggers>
+        <Trigger Property="IsMouseOver" Value="True"><Setter Property="Foreground" Value="{DynamicResource TextBrush}"/></Trigger>
+        <Trigger Property="IsKeyboardFocused" Value="True"><Setter Property="Foreground" Value="{DynamicResource TextBrush}"/></Trigger>
+      </Style.Triggers>
+    </Style>
+    <DataTemplate x:Key="LayerFolderHeader">
+      <Grid>
+        <StackPanel Margin="2,6,2,6">
+          <ui:SheetIcon Width="44" Height="44"
+                        Kind="{Binding Tag, RelativeSource={RelativeSource AncestorType=TabItem}}"/>
+          <TextBlock x:Name="Caption" Text="{Binding}" TextAlignment="Center" TextTrimming="CharacterEllipsis"
+                     FontFamily="Segoe UI" FontSize="11" Margin="0,1,0,0"
+                     Foreground="{Binding (TextElement.Foreground), RelativeSource={RelativeSource AncestorType=ui:InverseSurface}}"/>
+        </StackPanel>
+        <Border x:Name="SelectedEdge" Height="2" VerticalAlignment="Top" Visibility="Collapsed"
+                Background="{Binding Foreground, ElementName=Caption}"/>
+      </Grid>
+      <DataTemplate.Triggers>
+        <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=TabItem}}" Value="True">
+          <Setter TargetName="SelectedEdge" Property="Visibility" Value="Visible"/>
+          <Setter TargetName="Caption" Property="FontWeight" Value="SemiBold"/>
+        </DataTrigger>
+      </DataTemplate.Triggers>
+    </DataTemplate>
+    <Style x:Key="LayerInspectorTabs" TargetType="TabControl">
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="TabControl">
+            <DockPanel>
+              <UniformGrid DockPanel.Dock="Top" Rows="1" IsItemsHost="True" KeyboardNavigation.TabNavigation="Once"/>
+              <ContentPresenter x:Name="PART_SelectedContentHost" ContentSource="SelectedContent"/>
+            </DockPanel>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style TargetType="TabItem">
+      <Setter Property="Background" Value="{DynamicResource PanelBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource PanelBrush}" />
+      <Setter Property="Padding" Value="12,6" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="TabItem">
+            <ui:InverseSurface x:Name="TabBorder" Body="{Binding Background.Color, RelativeSource={RelativeSource TemplatedParent}}" Ink="{Binding Foreground.Color, RelativeSource={RelativeSource TemplatedParent}}" Padding="{TemplateBinding Padding}">
+              <ContentPresenter x:Name="TabHeader" ContentSource="Header" HorizontalAlignment="Center"/>
+            </ui:InverseSurface>
+            <ControlTemplate.Triggers>
+              <Trigger Property="HeaderTemplate" Value="{StaticResource LayerFolderHeader}">
+                <Setter TargetName="TabHeader" Property="HorizontalAlignment" Value="Stretch"/>
+              </Trigger>
+              <Trigger Property="IsSelected" Value="True">
+                <Setter TargetName="TabBorder" Property="Body" Value="{DynamicResource HighlightFillColor}"/>
+                <Setter TargetName="TabBorder" Property="Ink" Value="{DynamicResource HighlightInkColor}"/>
+              </Trigger>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="TabBorder" Property="Active" Value="True"/></Trigger>
+              <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="TabBorder" Property="Active" Value="True"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+  </ResourceDictionary>
+  </Application.Resources>
+</Application>

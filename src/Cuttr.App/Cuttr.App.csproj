@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets\Cuttr.ico</ApplicationIcon>
+    <!-- Build copies placed under artifacts\ (e.g. UI review snapshots) carry
+         their own obj output; never compile them into this project. -->
+    <DefaultItemExcludes>$(DefaultItemExcludes);artifacts\**</DefaultItemExcludes>
+  </PropertyGroup>
+  <ItemGroup>
+    <AssemblyMetadata Include="CuttrRepositoryRoot" Value="$([System.IO.Path]::GetFullPath('$(MSBuildProjectDirectory)\..\..'))" />
+    <EmbeddedResource Include="Localization\strings.csv" />
+    <Resource Include="$(ApplicationIcon)" />
+    <Resource Include="Assets\IconSheets\icons.png" />
+    <Resource Include="Assets\CommandWiki\*.png" />
+    <EmbeddedResource Include="Assets\CommandWiki\tree.json" LogicalName="Cuttr.ExtractionTree" />
+    <EmbeddedResource Include="..\..\CHANGELOG.md" LogicalName="Cuttr.ChangeLog" />
+    <EmbeddedResource Include="..\..\docs\face-extract.txt" LogicalName="Cuttr.FaceExtractHelp" />
+    <EmbeddedResource Include="..\..\docs\command-wiki.json" LogicalName="Cuttr.CommandWiki" />
+    <Resource Include="Assets\SelectionOutline.png" />
+    <Content Include="..\..\licenses\SAM_LICENSE.txt" Link="licenses\SAM_LICENSE.txt">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>Always</CopyToPublishDirectory>
+    </Content>
+    <Content Include="..\..\THIRD_PARTY_NOTICES.md" Link="THIRD_PARTY_NOTICES.md">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>Always</CopyToPublishDirectory>
+    </Content>
+  </ItemGroup>
+</Project>

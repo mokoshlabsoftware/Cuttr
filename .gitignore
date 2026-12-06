@@ -1,0 +1,11 @@
+# Local Python runtime and generated diagnostics
+.venv/
+__pycache__/
+*.py[cod]
+artifacts/
+
+# Downloaded model weights and assets
+sam3/
+bin/
+obj/
+.vs/

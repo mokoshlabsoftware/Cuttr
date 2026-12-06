@@ -1,0 +1,1 @@
+Monochrome four-variant toolbar icon master on transparency in a 2 by 2 grid. Upper left spiral-bound recipe notebook, upper right recipe card with bullets, lower left open book, lower right folded checklist. Bold white strokes and transparent negative space. No lettering, numbers, shadows or backplates. The upper-left alpha mask supplies the Recipe toolbar action.

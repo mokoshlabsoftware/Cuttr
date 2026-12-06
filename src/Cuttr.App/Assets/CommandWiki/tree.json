@@ -1,0 +1,338 @@
+{
+  "key": "head",
+  "title": "Full head",
+  "caption": "The head before separating its hair and facial features.",
+  "children": [
+    {
+      "key": "hair",
+      "title": "Hair",
+      "caption": "Major locks and their fork subdivisions.",
+      "children": [
+        {
+          "key": "hair-0",
+          "title": "FringeMain",
+          "caption": "The major lock before subdivision.",
+          "children": [
+            {
+              "key": "hair-0-trunk",
+              "title": "Main trunk",
+              "caption": "Follow the continuous line from root to primary tip.",
+              "children": []
+            },
+            {
+              "key": "hair-0-fork-1",
+              "title": "Side branch 1",
+              "caption": "This branch detaches across the base of its visible fork.",
+              "children": []
+            }
+          ]
+        },
+        {
+          "key": "hair-1",
+          "title": "strandA",
+          "caption": "The major lock before subdivision.",
+          "children": [
+            {
+              "key": "hair-1-trunk",
+              "title": "Main trunk",
+              "caption": "Follow the continuous line from root to primary tip.",
+              "children": []
+            },
+            {
+              "key": "hair-1-fork-1",
+              "title": "Side branch 1",
+              "caption": "This branch detaches across the base of its visible fork.",
+              "children": []
+            }
+          ]
+        },
+        {
+          "key": "hair-2",
+          "title": "strandB",
+          "caption": "The major lock before subdivision.",
+          "children": [
+            {
+              "key": "hair-2-trunk",
+              "title": "Main trunk",
+              "caption": "Follow the continuous line from root to primary tip.",
+              "children": []
+            },
+            {
+              "key": "hair-2-fork-1",
+              "title": "Side branch 1",
+              "caption": "This branch detaches across the base of its visible fork.",
+              "children": []
+            },
+            {
+              "key": "hair-2-fork-2",
+              "title": "Side branch 2",
+              "caption": "This branch detaches across the base of its visible fork.",
+              "children": []
+            }
+          ]
+        },
+        {
+          "key": "hair-3",
+          "title": "strandC",
+          "caption": "The major lock before subdivision.",
+          "children": [
+            {
+              "key": "hair-3-trunk",
+              "title": "Main trunk",
+              "caption": "Follow the continuous line from root to primary tip.",
+              "children": []
+            },
+            {
+              "key": "hair-3-fork-1",
+              "title": "Side branch 1",
+              "caption": "This branch detaches across the base of its visible fork.",
+              "children": []
+            },
+            {
+              "key": "hair-3-fork-2",
+              "title": "Side branch 2",
+              "caption": "This branch detaches across the base of its visible fork.",
+              "children": []
+            },
+            {
+              "key": "hair-3-fork-3",
+              "title": "Side branch 3",
+              "caption": "This branch detaches across the base of its visible fork.",
+              "children": []
+            },
+            {
+              "key": "hair-3-fork-4",
+              "title": "Side branch 4",
+              "caption": "This branch detaches across the base of its visible fork.",
+              "children": []
+            }
+          ]
+        },
+        {
+          "key": "hair-4",
+          "title": "strandD",
+          "caption": "The major lock before subdivision.",
+          "children": [
+            {
+              "key": "hair-4-trunk",
+              "title": "Main trunk",
+              "caption": "Follow the continuous line from root to primary tip.",
+              "children": []
+            },
+            {
+              "key": "hair-4-fork-1",
+              "title": "Side branch 1",
+              "caption": "This branch detaches across the base of its visible fork.",
+              "children": []
+            },
+            {
+              "key": "hair-4-fork-2",
+              "title": "Side branch 2",
+              "caption": "This branch detaches across the base of its visible fork.",
+              "children": []
+            },
+            {
+              "key": "hair-4-fork-3",
+              "title": "Side branch 3",
+              "caption": "This branch detaches across the base of its visible fork.",
+              "children": []
+            }
+          ]
+        },
+        {
+          "key": "hair-5",
+          "title": "strandE",
+          "caption": "The major lock before subdivision.",
+          "children": [
+            {
+              "key": "hair-5-trunk",
+              "title": "Main trunk",
+              "caption": "Follow the continuous line from root to primary tip.",
+              "children": []
+            },
+            {
+              "key": "hair-5-fork-1",
+              "title": "Side branch 1",
+              "caption": "This branch detaches across the base of its visible fork.",
+              "children": []
+            },
+            {
+              "key": "hair-5-fork-2",
+              "title": "Side branch 2",
+              "caption": "This branch detaches across the base of its visible fork.",
+              "children": []
+            },
+            {
+              "key": "hair-5-fork-3",
+              "title": "Side branch 3",
+              "caption": "This branch detaches across the base of its visible fork.",
+              "children": []
+            },
+            {
+              "key": "hair-5-fork-4",
+              "title": "Side branch 4",
+              "caption": "This branch detaches across the base of its visible fork.",
+              "children": []
+            }
+          ]
+        },
+        {
+          "key": "base",
+          "title": "Fixed hair base",
+          "caption": "Stationary hair remaining behind the moving locks.",
+          "children": []
+        }
+      ]
+    },
+    {
+      "key": "face",
+      "title": "Face",
+      "caption": "The reconstructed head before extracting facial details.",
+      "children": [
+        {
+          "key": "eyes",
+          "title": "Eyes",
+          "caption": "Both eyes before six-part division.",
+          "children": [
+            {
+              "key": "eye-left",
+              "title": "EYE_L",
+              "caption": "The image-left eye.",
+              "children": [
+                {
+                  "key": "left-sclera",
+                  "title": "Sclera",
+                  "caption": "The complete eye opening behind the iris.",
+                  "children": []
+                },
+                {
+                  "key": "left-retina",
+                  "title": "Retina · iris",
+                  "caption": "The complete colored iris behind the lids.",
+                  "children": []
+                },
+                {
+                  "key": "left-pupil",
+                  "title": "Pupil",
+                  "caption": "The dark center of this eye.",
+                  "children": []
+                },
+                {
+                  "key": "left-glint",
+                  "title": "Glint",
+                  "caption": "Reflected light on this eye.",
+                  "children": []
+                },
+                {
+                  "key": "left-eyelash_down",
+                  "title": "Lower lashes",
+                  "caption": "Lower strokes, including disconnected marks.",
+                  "children": []
+                },
+                {
+                  "key": "left-eyelash_up",
+                  "title": "Upper lashes",
+                  "caption": "Upper lash line and individual spikes.",
+                  "children": []
+                }
+              ]
+            },
+            {
+              "key": "eye-right",
+              "title": "EYE_R",
+              "caption": "The image-right eye.",
+              "children": [
+                {
+                  "key": "right-sclera",
+                  "title": "Sclera",
+                  "caption": "The complete eye opening behind the iris.",
+                  "children": []
+                },
+                {
+                  "key": "right-retina",
+                  "title": "Retina · iris",
+                  "caption": "The complete colored iris behind the lids.",
+                  "children": []
+                },
+                {
+                  "key": "right-pupil",
+                  "title": "Pupil",
+                  "caption": "The dark center of this eye.",
+                  "children": []
+                },
+                {
+                  "key": "right-glint",
+                  "title": "Glint",
+                  "caption": "Reflected light on this eye.",
+                  "children": []
+                },
+                {
+                  "key": "right-eyelash_down",
+                  "title": "Lower lashes",
+                  "caption": "Lower strokes, including disconnected marks.",
+                  "children": []
+                },
+                {
+                  "key": "right-eyelash_up",
+                  "title": "Upper lashes",
+                  "caption": "Upper lash line and individual spikes.",
+                  "children": []
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "key": "retained",
+          "title": "head no eyes",
+          "caption": "The immediate remainder after eye division.",
+          "children": [
+            {
+              "key": "ears",
+              "title": "Ears",
+              "caption": "Both ears stay together.",
+              "children": []
+            },
+            {
+              "key": "mouth",
+              "title": "Mouth",
+              "caption": "The painted mouth.",
+              "children": []
+            },
+            {
+              "key": "nose",
+              "title": "Nose",
+              "caption": "The painted nose.",
+              "children": []
+            },
+            {
+              "key": "skin",
+              "title": "Retained skin",
+              "caption": "The face base with its native Fill shape and skin-only reconstruction.",
+              "children": []
+            }
+          ]
+        },
+        {
+          "key": "reconstruction",
+          "title": "Eyebrow reconstruction",
+          "caption": "Both brows sample this registered effect.",
+          "children": [
+            {
+              "key": "brow-left",
+              "title": "Left eyebrow",
+              "caption": "Extracted from the registered reconstruction effect.",
+              "children": []
+            },
+            {
+              "key": "brow-right",
+              "title": "Right eyebrow",
+              "caption": "Extracted from the registered reconstruction effect.",
+              "children": []
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

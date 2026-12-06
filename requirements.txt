@@ -1,0 +1,11 @@
+# Install CUDA PyTorch first using scripts/setup-python.ps1.
+# requirements.lock.txt records all versions verified in the local environment.
+transformers==5.16.1
+accelerate==1.14.0
+Pillow==12.3.0
+scipy==1.18.1
+psd-tools[composite]==1.19.0
+mcp==1.30.0
+
+# Dense output-mask GPU stages; runtime wheels also support toolkit-free installs.
+cupy-cuda12x[ctk]==14.2.0

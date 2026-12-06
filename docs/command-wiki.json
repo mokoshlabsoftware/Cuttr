@@ -1,0 +1,71 @@
+[
+  {
+    "title": "Full head extraction",
+    "intro": "Turn a prepared head and its hair into editable animation layers in one operation. Start in Working layers with the intact face selected. Choose Full head extraction from Layers, then choose its hair layer.",
+    "diagram": [["Hair", "Major locks", "Trunks + forks"], ["Head", "Eyes + features", "Skin + brows"]],
+    "sections": [
+      ["Prepare the surfaces", "Start with separate Hair and Head layers. If hair hides the cranium, infer the bald head silhouette on the registered parent crop, including face and ears. Apply it to Head with set_layer_fill_shape, full_silhouette=true and the covering Hair ID. Check the isolated head. Attach a registered reconstruction containing both eyebrows."],
+      ["Run the package", "Supply the same hair and face selections described in their articles. Full head extraction applies both sets to one project and returns the IDs for every trunk, fork, eye part, feature, brow and skin layer. The desktop publishes the result after the last stage. MCP saves a new .cuttr copy."],
+      ["Inspect the result", "Hide the branches and check each trunk through to its primary tip. Hide each major lock to inspect the continuing hair behind it. Isolate the skin, both brows and each eye. Restore visibility and inspect the assembled head at rest." ]
+    ],
+    "commands": [["full_head_extraction", "Pass source_path, output_dir, head_layer_id, hair_layer_id, hair and face. Follow the input structures in the hair and face articles."]]
+  },
+  {
+    "title": "Hair and visible forks",
+    "intro": "Work from the nearest movable lock towards the back. A major lock can have its own small moving branches while retaining one visible strand from root to primary tip.",
+    "diagram": [["Major lock", "Review its forks", "Keep main trunk"], ["Side branch", "Cut across base", "Fill under joint"]],
+    "sections": [
+      ["Count and inspect", "Count independently movable whole locks on the isolated hair. Group stationary hair into one fixed base. On each current remainder, locate the frontmost lock with SAM, review its native mask and keep its split tips together during the major cut."],
+      ["Cut only at a visible fork", "Follow the long line from root to primary tip, including on FringeMain. Where a smaller branch visibly diverges, make a short cut across its base. Leave highlights and shading on the trunk. An unforked strand stays whole."],
+      ["Cushion the fork", "Review the surface beneath each removed lock. Where a side strand will swing, shape its attachment_fill mask as a small ellipse across the fork base. Match the width of the cut and extend the trunk’s Fill shape just beneath the branch using nearby hair colors. Hide the branch to inspect the cushion, then check the silhouette at rest and through the intended swing."],
+      ["Supply the MCP selections", "hair.locks lists the major cuts in front-to-back order. Each entry has mask, remainder_fill and forks. Use null for remainder_fill when the lock hangs free. Each fork carries mask and attachment_fill. Set final_fixed for the last group and supply final_forks, including an empty list when there are none. Each surviving disconnected remainder element gets its own layer. Use continue_element to select a one-based element for further cuts. Each mask takes path and optional document bounds [left, top, right, bottom]."]
+    ],
+    "commands": [["full_hair_extraction", "Run major cuts and their fork subdivisions together on layer_id with the reviewed hair selections."], ["hair_strand_extraction", "Inspect, start, select and fill_shape one major generation at a time. Continue with the returned path, layer_id and registration."]]
+  },
+  {
+    "title": "Face, eyes and eyebrows",
+    "intro": "Start Full face extraction on the intact face. Keep the reconstructed skin editable and sample each brow from the registered image that actually contains its strokes.",
+    "diagram": [["Intact face", "Divide both eyes", "Extract features"], ["Reconstruction", "Select both brows", "Editable eyebrows"]],
+    "sections": [
+      ["Build both eye suites", "EYE_L and EYE_R use image-left and image-right. Each contains sclera, retina (colored iris), pupil, glint, eyelash_down and eyelash_up. Sclera and retina have complete editable Fill shapes behind the visible details."],
+      ["Register the eye map", "Use an RGB PNG. Red labels in paint order are 32, 64, 96, 128, 160 and 192. Use 0 for background. Green 255 marks the entire eye opening and blue 255 marks the complete iris disk. For a crop, set PNG text cuttr.eye.origin to its document x,y."],
+      ["Extract facial features and fill skin", "Locate ears, mouth and nose on head no eyes. Review their native-resolution masks. The deeper Face extract folder contains the features and head no eyes no mouth no ears. The remaining layer owns the skin Fill shape and reconstruction with the prompt “keep the missing areas empty with just skin color and no other details”."],
+      ["Choose the brow source", "Use list_mask_layers to find the original reconstruction owner, attachment and effect IDs. Inspect snapshot_reconstruction and outline the left and right brow on that image. Full face extraction samples through the selected effect. The two brows keep their own contours, visibility and persistent links to the reconstruction."],
+      ["Supply the MCP selections", "face takes eye_map_path, ears, mouth, nose and brows. Each feature mask takes path and optional document bounds. brows takes owner_id, attachment_id, effect_id, left and right. Its two masks use the reconstruction frame or registered document bounds."]
+    ],
+    "commands": [["full_face_extraction", "Apply the eyes, features, skin and two reconstructed brows in one call."], ["face_extract", "Apply the feature and skin package from a retained head or include an eye map for an intact head. A saved single-node Face extract recipe can supply the masks."], ["divide_eyes", "Build both six-layer eyes and retain head no eyes from a registered RGB map."]]
+  },
+  {
+    "title": "Fill shape editor",
+    "intro": "The Outline shape controls the cut. The Fill shape continues that layer’s surface into a gap. Both have independently editable Bézier anchors.",
+    "diagram": [["Insert a shape", "Drag its bounds", "Edit its anchors"], ["Select a loop", "Delete", "Review the fill"]],
+    "sections": [
+      ["Place a primitive", "Open the working layer’s Fill shape inspector. Choose Circle, Rectangle or Rounded square and drag a box on the canvas. Escape cancels placement. A circle or rounded square fits in the smaller dimension. Overlapping additions belong to separate fill groups so their covered areas combine."],
+      ["Reshape or delete", "After insertion, drag the selected anchors together to move the contour. Select a single anchor to move it or adjust its tangent handles. Use Loops to select a boundary and press Delete to remove just that contour. Undo restores the previous geometry."],
+      ["Inspect the pixels", "Hide the covering part and inspect the extended surface. Check diagonals, small tips and interior holes at native size, then restore the covering part and review the assembled silhouette."]
+    ],
+    "commands": [["edit_fill_shape_primitive", "Insert circle, rectangle or rounded_square with document bounds. Delete with kind=delete and any current anchor_id from the contour."], ["set_layer_fill_shape", "Initialize a Fill shape from the outline, replace it with a registered mask, or change underpaint settings."], ["list_layer_vertices", "Read persistent anchor IDs and document coordinates for outline_shape, fill_shape or reconstruction."], ["move_layer_vertices", "Move existing anchors on the selected geometry and save a new project."], ["set_layer_filler", "Compatibility name for set_layer_fill_shape."]]
+  },
+  {
+    "title": "Masks and layer division",
+    "intro": "Divide turns a reviewed selection and its Boolean complement into editable parts. Original artwork remains available for isolation and downstream rebuilds.",
+    "diagram": [["Locate with SAM", "Inspect native crop", "Divide"], ["Mask evidence", "Bézier Outline shape", "Editable cut"]],
+    "sections": [
+      ["Keep registration", "A standalone crop has its own origin. Carry its canvas bounds into the final mask. Divide uses the same evidence for the named part and remainder. Named parts keep their islands and holes. Divide automatically gives each surviving remainder island its own layer and Fill shape."],
+      ["Cushion a limb joint", "At a bend such as an elbow or knee, identify which segment continues behind the moving piece. Add an ellipse to that segment’s existing Fill shape. Center it on the cut and align one diameter with the cut endpoints. Adjust the depth until the joint stays covered through its intended bend. Hide the moving segment to inspect the fill, then check that the cushion stays inside the assembled silhouette at rest."],
+      ["Organize a project", "Initial images are read-only. Working layers shows source-to-descendant chronology. Use layer and folder IDs for operations, including merge inputs. Editing a display label preserves those links."]
+    ],
+    "commands": [["open_project_in_editor", "Open a saved project in a new Cuttr window."], ["project_open_receipt", "Confirm which project the editor opened using its process ID."], ["inspect_layer_split", "Review split coverage, isolated Fill shapes and joint swing against the source."], ["snapshot_region", "Locate a prompted region and inspect its native crop and document bounds."], ["create_mask", "Generate or process a selection mask for use in a registered cut."], ["divide_layer", "Create a named part and its remainder from a single mask."], ["divide_model", "Create ordered named parts in one operation and initialize their native Fill shapes."], ["merge_layer_islands", "Merge disconnected sibling cuts into an editable layer."], ["list_mask_layers", "Inspect layer IDs, bounds, parent and reconstruction links."], ["list_layer_folders", "Inspect folder IDs and hierarchy."], ["create_layer_folder", "Group selected layer IDs under a named folder."], ["help", "Print the offline command reference."]]
+  },
+  {
+    "title": "Reconstruction and shadows",
+    "intro": "A registered reconstruction supplies pixels behind an occluder. Its effect and extracted details remain editable on the original project.",
+    "diagram": [["Fill guide", "Generate underpaint", "Attach to owner"], ["Effect snapshot", "Detail mask", "Linked feature"]],
+    "sections": [
+      ["Register generated pixels", "Export the isolated layer and colored Fill shape guide. Keep the frame aligned while generating underpaint. Attach the complete PNG using the returned registration. The owner retains its editable reconstruction effect."],
+      ["Extract a detail", "Snapshot the specific effect and review its native pixels. Add the snapshot origin to crop-local bounds. Extract the selected detail with the same owner, attachment, effect and mask setting. Isolate the resulting layer to inspect its independent outline."],
+      ["Separate a cast shadow", "Choose the receiving material, sample its lit and shadow colors, and review the refined mask. Separate the shadow and inspect the cleaned receiver with the covering layer hidden."]
+    ],
+    "commands": [["prepare_fill_shape_reconstruction", "Export the registered guide and snapshot."], ["attach_fill_shape_reconstruction", "Embed the generated image and an editable reconstruction effect."], ["snapshot_reconstruction", "Inspect the registered pixels through a chosen effect."], ["extract_from_reconstruction", "Create a feature with a persistent link to the source effect."], ["refine_cast_shadow_mask", "Align a shadow guide to the receiver’s painted edge."], ["separate_cast_shadow", "Separate a measured shadow and restore the receiver."], ["prepare_fill_reconstruction", "Compatibility name for prepare_fill_shape_reconstruction."], ["attach_fill_reconstruction", "Compatibility name for attach_fill_shape_reconstruction."]]
+  }
+]

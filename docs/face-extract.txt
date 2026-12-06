@@ -1,0 +1,37 @@
+Face extract
+
+Select the head in Working layers and choose Layers → Face extract. For an intact head, supply the registered Eye division map. A previously divided head can start at the facial features.
+
+The package runs these selections together. Review each native crop or supply a replacement mask.
+
+Eyes     Eye division creates Eyes and head no eyes. EYE_L and EYE_R each contain sclera, retina, pupil, glint, eyelash_down and eyelash_up.
+ears     Keep the visible ears together on one layer.
+mouth    Keep the painted mouth on its own layer.
+nose     Keep the painted nose on its own layer.
+
+The Face extract folder contains the features and head no eyes no mouth no ears. The remaining head owns its editable skin fill shape and registered skin-only reconstruction. The reconstruction prompt is:
+
+keep the missing areas empty with just skin color and no other details
+
+In Layer recipe, open a draft, select a layer and choose Face extract. One node carries the selections, the skin fill and the reconstruction prompt. For an intact head it also includes Eye division. Continue from any output. Saved recipes carry the registered masks together.
+
+Related commands
+
+Split — divide_layer
+Merge disconnected cuts — merge_layer_islands
+Reconstruct an effect — prepare_fill_shape_reconstruction and attach_fill_shape_reconstruction
+Eye division — divide_eyes
+Face extract — face_extract
+Hair strand extraction — hair_strand_extraction
+Full hair extraction — full_hair_extraction combines major locks with their visible forks.
+Full face extraction — full_face_extraction includes both six-part eyes, facial features, skin and two eyebrows from the selected reconstruction.
+Full head extraction — full_head_extraction applies both packages to the prepared Hair and Head layers in one project.
+Insert or delete an editable Fill shape contour — edit_fill_shape_primitive.
+
+Hair substrand policy
+
+Keep a visible main strand from the root to its primary tip, including on the fringe. Cut a small branch across its base where it visibly forks. Keep highlights and unforked hair on the trunk. Use automatic pixels on the trunk's Fill shape beneath the branch attachment. Inspect the trunk alone and with the branches in place.
+
+Layer shapes
+
+Outline shape defines the cut. Fill shape extends the owning layer using nearby pixels. Use set_layer_fill_shape and edit anchors with shape=outline_shape or shape=fill_shape.

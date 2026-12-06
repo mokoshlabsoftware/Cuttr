@@ -1,0 +1,34 @@
+<UserControl x:Class="Cuttr.App.Controls.FileProgressScreen"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:ui="clr-namespace:Cuttr.App.Controls"
+    Visibility="Collapsed" Background="{DynamicResource WindowBrush}"
+    KeyboardNavigation.TabNavigation="Cycle" KeyboardNavigation.ControlTabNavigation="Cycle">
+  <Grid Background="{DynamicResource WindowBrush}">
+    <Border Width="480" Padding="30,26" Background="{DynamicResource PanelBrush}"
+            HorizontalAlignment="Center" VerticalAlignment="Center">
+      <StackPanel>
+        <TextBlock x:Name="Operation" FontSize="24" FontWeight="SemiBold" TextWrapping="Wrap"
+                   Foreground="{DynamicResource TextBrush}"/>
+        <DockPanel Margin="0,10,0,26">
+          <ui:SheetIcon Kind="openFolder" Width="18" Height="18" Margin="0,0,8,0"/>
+          <TextBlock x:Name="FileName" FontSize="14" TextTrimming="CharacterEllipsis"
+                     Foreground="{DynamicResource TextBrush}"/>
+        </DockPanel>
+        <DockPanel>
+          <TextBlock x:Name="Count" DockPanel.Dock="Right" Margin="12,0,0,0" FontSize="13"
+                     Foreground="{DynamicResource TextBrush}"/>
+          <TextBlock x:Name="Stage" TextWrapping="Wrap" FontSize="13"
+                     AutomationProperties.LiveSetting="Polite" Foreground="{DynamicResource TextBrush}"/>
+        </DockPanel>
+        <ProgressBar x:Name="Meter" Height="6" Minimum="0" Maximum="1" Margin="0,8,0,16"
+                     AutomationProperties.LabeledBy="{Binding ElementName=Stage}"/>
+        <DockPanel>
+          <Button x:Name="Cancel" MinWidth="84" DockPanel.Dock="Right"/>
+          <TextBlock x:Name="Timing" VerticalAlignment="Center" FontSize="12"
+                     Foreground="{DynamicResource MutedBrush}"/>
+        </DockPanel>
+      </StackPanel>
+    </Border>
+  </Grid>
+</UserControl>

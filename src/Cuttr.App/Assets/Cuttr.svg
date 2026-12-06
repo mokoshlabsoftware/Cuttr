@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" role="img" aria-labelledby="title">
+  <title id="title">Cuttr scissors</title>
+  <path fill="#fff" fill-rule="nonzero" d="M27 21 L33 27 L57 10 Q57 19 46 27 L38 32 L46 37 Q57 45 57 54 L33 37 L27 43
+    C26 56 10 58 6 46 C2 34 15 27 23 34 L27 32 L23 30 C15 37 2 30 6 18 C10 6 26 8 27 21 Z
+    M21 21.5 A5 5 0 1 0 11 21.5 A5 5 0 1 0 21 21.5 Z
+    M21 42.5 A5 5 0 1 0 11 42.5 A5 5 0 1 0 21 42.5 Z
+    M34.5 32 A1.5 1.5 0 1 0 31.5 32 A1.5 1.5 0 1 0 34.5 32 Z"/>
+</svg>

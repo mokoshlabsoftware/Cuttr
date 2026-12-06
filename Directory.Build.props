@@ -1,0 +1,14 @@
+<Project>
+  <!-- Keep every compiler output outside the source tree. Build products live in
+       the sibling build folder, C:\Projects\cuttr\build, alongside generated
+       artifacts. Override CuttrBuildRoot or CUTTR_BUILD_DIR for another location. -->
+  <PropertyGroup>
+    <CuttrBuildRoot Condition="'$(CuttrBuildRoot)' == '' and '$(CUTTR_BUILD_DIR)' != ''">$(CUTTR_BUILD_DIR)</CuttrBuildRoot>
+    <CuttrBuildRoot Condition="'$(CuttrBuildRoot)' == ''">$(MSBuildThisFileDirectory)..\build</CuttrBuildRoot>
+    <CuttrBuildRoot>$([System.IO.Path]::GetFullPath('$(CuttrBuildRoot)'))</CuttrBuildRoot>
+    <BaseOutputPath>$(CuttrBuildRoot)\dotnet\bin\$(MSBuildProjectName)\</BaseOutputPath>
+    <BaseIntermediateOutputPath>$(CuttrBuildRoot)\dotnet\obj\$(MSBuildProjectName)\</BaseIntermediateOutputPath>
+    <!-- Older builds may have left generated files inside project directories. -->
+    <DefaultItemExcludes>$(DefaultItemExcludes);bin\**;obj\**</DefaultItemExcludes>
+  </PropertyGroup>
+</Project>
