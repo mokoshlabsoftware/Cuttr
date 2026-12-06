@@ -1,5 +1,13 @@
 # Change log
 
+## 0.0.5.0 (2026-12-06)
+
+- Publish the Windows build batch file and instructions.
+
+## 0.0.4.7 (2026-12-06)
+
+- Add Build.bat and Windows build instructions to the GitHub README.
+
 ## 0.0.4.0 (2026-12-06)
 
 - Release the current Cuttr editor, extraction, and public publishing changes.

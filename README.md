@@ -1,5 +1,22 @@
 # Cuttr
 
+## Build from source on Windows
+
+1. Install the Windows x64 [.NET 8 SDK](https://dotnet.microsoft.com/en-us/download/dotnet/8.0).
+2. On GitHub, choose **Code → Download ZIP** and extract it, or clone this repository.
+3. Open the source folder and double-click [Build.bat](Build.bat), or run `.\Build.bat` from a terminal in that folder.
+4. Open `Cuttr.App.exe` at the path printed by the build. The default path is
+   `..\build\dotnet\bin\Cuttr.App\Release\net8.0-windows\Cuttr.App.exe`,
+   relative to the source folder.
+
+Set `CUTTR_BUILD_DIR` to choose another output folder. Use `Start-Cuttr.bat`
+to build and launch in one step.
+
+For image processing, follow the [Python and SAM 3 setup](docs/python-environment.md).
+For the native layer effects, follow the [Rust bridge build instructions](docs/layer-effects.md#achimeld-renderer-and-references).
+
+## Using Cuttr
+
 In **Working layers**, imported artwork lives in the blue, read-only **Initial images** folder.
 Select an image and choose **Divide…**. Name the masked part and the remainder,
 for example **Head** and **Body**. Supply one mask for Head. Cuttr takes Body
@@ -40,33 +57,6 @@ including Photoshop and Cuttr. Amber indicates less than 1 GiB or 10% free.
 Hover for GPU names and individual readings on systems with multiple NVIDIA
 GPUs; the bar shows the first adapter. Unavailable readings are marked explicitly
 and retried automatically.
-
-## Start
-
-Double-click **Run Cuttr** on the desktop to open the WPF app. If it has not
-been built yet, the shortcut builds it first. Use **Build Cuttr** after changing
-source files. The prepared Python environment and model files are already local.
-
-All compiler output and generated artifacts stay outside the source checkout:
-
-```text
-C:\Projects\cuttr\build\dotnet\   build output and intermediate files
-C:\Projects\cuttr\build\artifacts\ test reports, screenshots, and exports
-```
-
-The same shortcuts are available from a terminal:
-
-```powershell
-.\scripts\build-cuttr.ps1
-.\scripts\run-cuttr.ps1
-```
-
-Set `CUTTR_BUILD_DIR` to use another build folder.
-
-Requirements for another machine: Windows, .NET 8 SDK, Python 3.13 x64, an
-NVIDIA CUDA GPU, and the SAM 3 model assets in `sam3/`. Run
-`scripts/setup-python.ps1` to prepare Python. See
-[Python setup](docs/python-environment.md).
 
 ## Create masks from an agent
 
