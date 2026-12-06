@@ -185,6 +185,14 @@ def validate_trace(trace):
     """Check compact project evidence without expanding its pixel perimeter."""
     if not isinstance(trace,dict) or type(trace.get('tolerance')) not in (int,float) or not .1<=trace['tolerance']<=8:
         raise ValueError('Invalid Divide fitting tolerance.')
+    radius = trace.get('alphaMagnetPx',0)
+    if type(radius) is not int or not 0 <= radius <= 64:
+        raise ValueError('Invalid alpha magnet radius.')
+    if radius:
+        bounds=trace.get('alphaMagnetBounds')
+        if (not isinstance(bounds,list) or len(bounds)!=4 or any(type(v) is not int for v in bounds)
+                or bounds[2]<=bounds[0] or bounds[3]<=bounds[1]):
+            raise ValueError('Invalid alpha magnet bounds.')
     rings=trace.get('rings')
     if not isinstance(rings,list) or not rings:
         raise ValueError('Missing Divide pixel walks.')

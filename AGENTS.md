@@ -5,6 +5,10 @@ an existing tool cannot perform an action or inspect its result, build and
 verify the missing MCP capability, then use it to complete the task. This
 applies to opening and saving the current document and to visual checks.
 
+After finishing work that produces a new deliverable file, open that file
+through MCP before reporting completion. For a Cuttr project, verify that the
+editor opened the finished file in a tab in the running editor.
+
 # UI copy guidance
 
 When explanatory text merely describes what a UI element is or how it works, do
@@ -13,9 +17,35 @@ help icon with an accessible hover tooltip instead. Keep essential actions,
 validation messages, errors, and status updates visible when the user needs to
 act on them immediately.
 
+# SAM 3 is strictly preview-only for agents
+
+Use SAM 3 only for a temporary, read-only location preview. A preview can save
+time and tokens when locating broad features such as a head, body, hand, arm,
+leg, shoe, or mass of hair. Only the approximate location or crop bounds may
+carry forward. Take the native-resolution crop from the original artwork.
+
+Agents are strictly forbidden to use SAM 3 to create a mask or any other
+content for a user's file. Never import, save to the project, trace, refine,
+combine, or reuse SAM output as cut evidence, pixel ownership, an Outline
+shape, a Fill shape, a reconstruction, a recipe input, or an export. Generate
+the extraction mask from the original crop with image generation, register it
+in document coordinates, and inspect its boundaries against the original pixels.
+Read the saved Common settings for new cuts. The extracted outline expands by
+3.5 native pixels by default to include painted borders on the moving part.
+Keep the registered input unchanged and fit the editable Béziers to the new
+ownership boundary. Inspect the part and its remainder separately for leftover ink.
+For a generated cut that follows the image silhouette, use the alpha magnet
+(15 native pixels by default). Match aligned mask curves to the source alpha Bézier anchors or
+intervening cubic spans. Inspect both owners with the other hidden, including
+faint edge pixels. Preserve interior cut lines and openings between surfaces.
+
+Inspect fingers, toes, individual hair strands, strand forks, and other fine
+details directly at native resolution. Identify their edges and attachments
+from the artwork. SAM 3 is unreliable for locating or separating these details.
+
 # Region expansion
 
-Apply the full region outline directly to each SAM selection's evidence before
+For existing selections in the editor, apply the full region outline directly to the selection's evidence before
 Bezier tracing and cut ownership. Named regions and their islands may overlap;
 sibling evidence, shared boundaries, and nearby outlines must not reduce this
 dilation. Use the same behavior for layer creation, document recalculation, and
@@ -30,12 +60,48 @@ and recipe replay. Keep the exact raster ownership trace as internal pixel
 evidence. Inspect the editable anchors as well as the rendered silhouette,
 especially on diagonals, small tips, holes and shared edges.
 
-During separation analysis, identify the cuts that will act as pivots. At each
-articulated limb joint, add an elliptical cushion to the native Fill shape of
-the segment that continues behind the moving piece. Center it on the cut,
+For full illustrations start from the original with `full_head_and_body_extraction`.
+First ask whether the user wants a detailed head cut. If declined, separate Head with the registered whole-head mask, keep it intact and process only Body. Run the hair, face, mouth and strand stages only for an explicitly requested detailed head.
+Offer a labeled infographic of predicted parts and ask about articulating visible
+fingers and toes. Queue the selected digits for division. Begin full head
+extraction by dividing Hair from `head_without_hair_raw`. During full hair
+extraction register an image-generated bald scalp with both complete brows.
+Keep that attachment hidden and use it only as the pixel source for the brows.
+Extract separate left and right brows from that reconstruction into the face. Subtract the original brow strokes from the hairless head and retained face before applying skin Fill shapes. Hide both extracted brows and inspect the underlying surfaces.
+Inspect each brow in isolation for stray eyelid or lash strokes. Register
+the original visible brow paint for skin reconstruction wherever it extends
+beyond the generated brow mask. Check the assembled face for doubled brows.
+Process major locks first, full face extraction second, and visible strand
+forks last. Include both eyelids separately from their lash lines.
+
+During separation analysis, identify every articulated cut and both owners.
+During limb assessment, inspect each hand, foot and grip for held or carried
+items. List each visible item by name alongside the predicted body parts,
+identify the holding limb or limbs, and plan the item as its own editable cut.
+For example, list the hand and the phone separately. Include item names in
+the optional infographic. Keep the grip's occlusion order and inspect the
+item and the holding surface separately after division.
+Every held item must own a native, editable **Fill shape**. Register the whole
+item silhouette, continuing its edges and material beneath the fingers or other
+covering parts of the grip. Preserve intentional openings such as handle holes.
+Hide the holder to verify the filled item in isolation, then inspect the grip
+reassembled. Repair any missing material before accepting the split.
+Add an elliptical cushion to each owner's native Fill shape. Middle segments
+accumulate cushions at both ends. Include the attached ends of hands, feet
+and digits. Bridge the entire curved shoulder seam to the torso cushion.
+Reject new gaps in the retained surface or the assembled model. Correct the
+cut and repeat the isolation, rest and swing checks. Center each cushion on the cut,
 span the local limb width from one cut endpoint to the other, and adjust its
 depth along the limb to cover the intended bend. Use the same rule at a visible
-substrand fork, sizing the ellipse to the fork base on the retained trunk.
+substrand fork, sizing separate cushions on both the stem and the detached strand to the same fork base.
+Carry the local painted bands of each strand across its cushion from the cut edge.
+Initialize new joint and strand cushions with the blur and size from Common
+settings (10 px and 90% by default). When a Fill shape group has blur, render
+it at its saved percentage of its editable size about its own center before
+feathering its alpha. Keep the saved anchors at their authored positions.
+Inspect both owners in isolation for flattened highlights and dark strokes. Check
+their Fill shape anchor counts as well as their Outline shapes, and refit long
+pixel staircases while preserving fork tips, holes and shared edges.
 Use nearby pixels of the same material and preserve existing Fill shape edits.
 Inspect the joint with the moving piece hidden, then check it at rest and
 through its intended swing for gaps or a protruding cushion.
@@ -47,8 +113,8 @@ subdividing a strand, including FringeMain. Extract a small side strand only
 where it visibly forks from the trunk. Make a short cut across the base of
 that branch. Keep highlights, shading and unforked hair on the trunk. A strand
 without a visible fork stays whole. Preserve the original as a latent source.
-Add local automatic underpaint beneath each fork on the trunk's own Fill shape.
-Inspect the trunk with branches hidden and check the assembled hair at rest.
+Review every major lock and the retained hair base in isolation for visible forks before marking hair strand extraction complete. Verify the resulting editable strands by name in Working layers.
+Trace every visible tip to its base on the isolated fringe, face-framing locks and rear hair. Record the named outputs for each fork or a reviewed no-fork finding. Add a distinct editable cushion to each owner at the shared cut. Apply a small, independently adjustable alpha box blur to each cushion. Inspect the branch and stem separately, then check the assembled hair at rest and through its swing.
 
 Treat layer and folder names as editable display labels. Store dependency,
 merge, and reconstruction references by persistent IDs. Use anchor IDs for
@@ -68,9 +134,10 @@ native fill shape on that remaining layer with an editable reconstruction effect
 Keep the package available in offline Help, About's prompt list and recipe drafts.
 
 Imported artwork lives in the blue, read-only Initial images folder. Divide
-is the layer creation operation. Name the first part and its remainder, locate
-only the first part with SAM 3, then generate and inspect the final mask on a
-native-resolution crop. Register that mask in source coordinates and call
+is the layer creation operation. Name the first part and its remainder. For a
+broad part, an optional SAM 3 location preview can guide the crop. Generate
+the final mask with image generation from the native-resolution artwork crop,
+inspect it against the original, register it in source coordinates, and call
 `divide_layer`. The remainder is the Boolean complement of the same mask.
 Keep the input as a hidden pixel dependency and organize the new editable
 pieces in a branch folder. Either output can be divided again. Apply the
@@ -124,6 +191,11 @@ For manual or MCP corrections to an existing cut, follow the
 [vertex adjustment workflow](docs/vertex-adjustment.md).
 
 # Latent layers and reconstruction
+
+Always include every registered reconstruction as a hidden PSD layer, including
+attachments on hidden or latent owners. Render its full effect stack, registered
+position, paint and Cuttr-generated alpha for Photoshop. Keep visible effects
+baked into the normal artwork composite.
 
 Divide keeps its input as a latent pixel source. Keep its identity, geometry,
 reconstructions, and dependency links in the project. Exclude it from normal

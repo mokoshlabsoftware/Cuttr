@@ -26,7 +26,7 @@ Agents can use `list_layer_vertices` and `move_layer_vertices` with `shape="reco
 
 A folder stack processes the combined visible pixels of its members, in canvas order. Child folder effects run before parent folder effects. A blur can therefore cross the boundary between two child layers. Latent parents stay out of the ordinary composite. Directly isolating an individual layer lets you inspect it before ancestor folder effects. The filter frame is the union of visible member frames. Its size bounds glows, blurs and distortions.
 
-A Cuttr project retains editable children, their order, and all effect settings. PSD export writes an enabled folder stack as a rendered pixel layer in its named group, preserving appearance across Photoshop readers. A folder with no enabled effects exports its individual children. **Output layers** previews the desktop export with reconstruction merged into its owner.
+A Cuttr project retains editable children, their order, and all effect settings. PSD export writes an enabled folder stack as a rendered pixel layer in its named group, preserving appearance across Photoshop readers. A folder with no enabled effects exports its individual children. **Output layers** previews the rendered artwork. The PSD also includes each reconstruction as a hidden pixel layer at its document position, rendered with its full effect stack, paint and Cuttr-generated alpha, including images attached to hidden or latent owners.
 
 ## Achimeld renderer and references
 

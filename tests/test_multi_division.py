@@ -14,6 +14,63 @@ from workspace_edges import edges
 
 
 class MultiDivisionTests(unittest.TestCase):
+    def test_dense_staircase_reduction_keeps_the_strand_tip_and_pocket(self):
+        import numpy as np
+        from scipy.ndimage import label
+        from outline_simplify import reduce_dense_contour
+        from regions import pixel_loops, rasterize_coverage
+        mask = Image.new('1',(460,300))
+        draw = ImageDraw.Draw(mask)
+        draw.polygon([(5,13),(38,9),(449,275),(310,213),(360,265)],fill=1)
+        bits = np.asarray(mask,dtype=bool)
+        walk = max((np.array(p) for p,_ in pixel_loops(bits,bits)),key=len)
+        delta = np.roll(walk,-1,axis=0)-walk
+        knots = walk[np.any(delta!=np.roll(delta,1,axis=0),axis=1)]
+        # A doubled-back edge puts a small pocket on the same perimeter walk.
+        index = np.argmin(np.linalg.norm(knots-[65,38],axis=1))
+        knots = np.vstack([knots[:index+1],[(64,38),(68,38),(68,42),(64,42),(64,38)],knots[index:]])
+        vs = []
+        for i,p in enumerate(knots):
+            incoming = p+(knots[i-1]-p)/3
+            outgoing = p+(knots[(i+1)%len(knots)]-p)/3
+            vs.append(dict(x=p[0],y=p[1],inX=incoming[0],inY=incoming[1],
+                           outX=outgoing[0],outY=outgoing[1],edgeKind='alpha'))
+        original = dict(vertices=vs)
+        reduced = reduce_dense_contour(original,mask.size,1.5)
+        def pixels(c):
+            return np.asarray(rasterize_coverage(dict(contours=[c]),mask.size))>=128
+        a,b = pixels(original),pixels(reduced)
+        self.assertLess(len(reduced['vertices']),len(vs)//3)
+        self.assertGreater(label(~a)[1],1)
+        self.assertEqual(label(~a)[1],label(~b)[1])
+        self.assertFalse(b[40,66])
+        self.assertGreater((a&b).sum()/(a|b).sum(),.99)
+        self.assertTrue(b[271:277,444:451].any())
+
+    def test_strand_socket_continues_individual_painted_bands(self):
+        from joint_cushions import registered_joint
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            artwork = Image.new('RGBA',(100,80))
+            draw = ImageDraw.Draw(artwork)
+            colors = ['#493817','#eac65a','#5a4421']
+            for i,color in enumerate(colors):
+                draw.rectangle((10,20+10*i,89,29+10*i),fill=color)
+            artwork.save(root/'hair.png')
+            branch = Image.new('L',artwork.size)
+            ImageDraw.Draw(branch).rectangle((50,20,89,49),fill=255)
+            branch.save(root/'branch.png')
+            engine = Engine(root/'assets')
+            doc = engine.open_layer_workspace(read_source(engine,str(root/'hair.png')))
+            joint = registered_joint(engine,doc,dict(cut=[[50,20],[50,50]],depth=9))
+            parts,_ = divide_model(engine,doc,'image',[dict(name='Branch',path=str(root/'branch.png'),jointFills=[joint])],
+                                   'Stem',hair_cut=True)
+            for part,x in zip(parts,(47,53)):
+                self.assertTrue(any(c.get('sampleStrandColor') for c in part['fillerOutline']['contours']))
+                with Image.open(engine.path(part['image'])) as cropped:
+                    for y in (25,34,44):
+                        self.assertEqual(cropped.getpixel((x-part['left'],y-part['top'])),artwork.getpixel((50,y)))
+
     def test_single_fork_uses_synthesized_curves_for_both_editable_shapes(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

@@ -18,7 +18,10 @@ public partial class MainWindow
         gpuMemoryLabel.Foreground=B("MutedBrush");L.Set(gpuMemoryLabel,"Text",L.Get("VRAM01"));
         Identify(gpuMemoryLabel,L.Get("VRAM02"));
         gpuMemoryTimer.Tick+=async(_,_)=>await RefreshGpuMemory();
-        Loaded+=async(_,_)=>{if(!App.IsTestRun){gpuMemoryTimer.Start();await RefreshGpuMemory();}};
+        IsVisibleChanged+=async(_,_)=>{
+            if(!IsVisible || App.IsTestRun || gpuMemoryClosed){gpuMemoryTimer.Stop();return;}
+            gpuMemoryTimer.Start();await RefreshGpuMemory();
+        };
         Closed+=(_,_)=>StopGpuMemory();
     }
 

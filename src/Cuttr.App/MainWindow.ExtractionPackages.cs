@@ -7,13 +7,14 @@ namespace Cuttr.App;
 
 public partial class MainWindow
 {
-    private static readonly string[] ExtractionCommands=["PkgHar","PkgFac","PkgHed"];
+    private static readonly string[] ExtractionCommands=["PkgRig","PkgHed","PkgHar","PkgStr","PkgFac","PkgMth"];
+    private sealed record RigResult(Document Document,string Id);
     private sealed record HairCutResult(Document Document,string Part,string Remainder,List<string> Elements,int Count);
 
     private async Task<string> ReviewExtractionImage(string image,string title,params RecipeChoice[] choices)
     {
         var bitmap=await Controls.ImageAssetCache.GetAsync(worker.Asset(image));
-        var dialog=new Window{Owner=this,Title=title,Width=720,Height=580,
+        var dialog=new Window{Owner=Shell,Title=title,Width=720,Height=580,
             WindowStartupLocation=WindowStartupLocation.CenterOwner};
         LicenseWindowParts.ApplyTheme(dialog);
         var layout=new DockPanel{Margin=new(12)};
@@ -37,7 +38,7 @@ public partial class MainWindow
         return selected;
     }
 
-    private async Task<(Document Work,string Id)> ReviewHairPackage(Document work,string id,CancellationToken token)
+    private async Task<(Document Work,string Id)> ReviewHairPackage(Document work,string id,CancellationToken token,bool strandOnly=false)
     {
         SourceLayer Layer(string key)=>work.Layers.Single(l=>l.Id==key);
         async Task<HairCutResult> Cut(string owner,string label,string remainder,bool fork,int? index=null)
@@ -70,6 +71,11 @@ public partial class MainWindow
             }
             Layer(trunk).HairMotion=motion;
             return trunk;
+        }
+        if(strandOnly)
+        {
+            id=await Forks(id,Layer(id).HairMotion??"movable");
+            return (work,id);
         }
         for(int i=1;;i++)
         {
@@ -122,16 +128,45 @@ public partial class MainWindow
             var work=HistoryCodec.Restore(CaptureSnapshot());
             string id=source.Id;
             if(command!="PkgHar" && source.EyeSourceId!=null)throw new InvalidDataException(L.Get("PkEyes"));
-            if(command=="PkgHed" && !work.Layers.Any(l=>l.Reconstructions.Any(p=>p.Effects.Any(e=>e.Kind=="reconstruction"))))
-                throw new InvalidDataException(L.Get("PkNeed"));
-            if(command!="PkgFac")
+            bool rawHair=command=="PkgHar" && PickRecipeInput(L.Get(command),L.Get("PkSrcQ"),
+                [new("head",L.Get("PkHead")),new("hair",L.Get("PkSepH"))])=="head";
+            if(command is "PkgRig" or "PkgHed" || rawHair)
             {
-                string hair=command=="PkgHar"?id:PickRecipeInput(L.Get(command),L.Get("PkHair"),
-                    work.Layers.Where(l=>l.Id!=id && !l.IsLatent && l.Kind!="group" && l.HasPixels)
-                    .Select(l=>new RecipeChoice(l.Id,$"{l.Name} · {l.Id}")).ToList());
-                (work,id)=await ReviewHairPackage(work,hair,token);
+                bool detailedHead=true;
+                if(command=="PkgRig")
+                {
+                    var choice=MessageBox.Show(Shell,L.Get("RigHdt"),L.Get(command),MessageBoxButton.YesNoCancel,
+                        MessageBoxImage.Question);
+                    if(choice==MessageBoxResult.Cancel)throw new OperationCanceledException();
+                    detailedHead=choice==MessageBoxResult.Yes;
+                }
+                var picker=new Microsoft.Win32.OpenFileDialog{Title=L.Get("RigPln"),Filter="JSON (*.json)|*.json"};
+                if(picker.ShowDialog(Shell)!=true)throw new OperationCanceledException();
+                bool digits=false;
+                if(command=="PkgRig")
+                {
+                    if(MessageBox.Show(Shell,L.Get("RigMap"),L.Get(command),MessageBoxButton.YesNo)==MessageBoxResult.Yes)
+                    {
+                        var preview=await worker.Send<string>("rig_plan",work,path:picker.FileName,options:new{layerId=id},token:token);
+                        await ReviewExtractionImage(preview,L.Get("RigPln"),new RecipeChoice("use",L.Get("ArUseM")));
+                    }
+                    digits=MessageBox.Show(Shell,L.Get("RigDig"),L.Get(command),MessageBoxButton.YesNo)==MessageBoxResult.Yes;
+                }
+                string operation=rawHair?"rig_hair":command=="PkgRig"?"rig_figure":"rig_head";
+                var rig=await worker.Send<RigResult>(operation,work,path:picker.FileName,
+                    options:new{layerId=id,digits,detailedHead},token:token);
+                (work,id)=(rig.Document,rig.Id);
             }
-            if(command!="PkgHar")(work,id)=await ReviewFacePackage(work,source.Id,token);
+            else if(command=="PkgMth")
+            {
+                var picker=new Microsoft.Win32.OpenFileDialog{Title=L.Get("MthMap"),Filter=L.Get("BlyMfl")};
+                if(picker.ShowDialog(Shell)!=true)throw new OperationCanceledException();
+                var result=await worker.Send<RigResult>("detailed_mouth_extraction",work,path:picker.FileName,
+                    options:new{layerId=id},token:token);
+                (work,id)=(result.Document,result.Id);
+            }
+            else if(command is "PkgHar" or "PkgStr")(work,id)=await ReviewHairPackage(work,id,token,command=="PkgStr");
+            else (work,id)=await ReviewFacePackage(work,id,token);
             token.ThrowIfCancellationRequested();
             document=work;
             var selected=work.Layers.Single(l=>l.Id==id);

@@ -70,7 +70,7 @@ public partial class MainWindow
             MenuItem Command(string id) => file.Items.OfType<MenuItem>().Single(item => L.InvariantText((string)item.Header) == L.InvariantText(L.Get(id)));
             var tools = (MenuItem)mainMenu.Items[3];
             MenuItem ToolCommand(string id) => tools.Items.OfType<MenuItem>().Single(item => L.InvariantText((string)item.Header) == L.InvariantText(L.Get(id)));
-            Check(mainMenu.Items.Count == 5 && WindowStyle == WindowStyle.None, "Compact File, View, Layer, Tools and Help header replaces the native title row");
+            Check(mainMenu.Items.Count == 5 && Shell.WindowStyle == WindowStyle.None, "Compact File, View, Layer, Tools and Help header replaces the native title row");
             Check(tools.Items[tools.Items.Count - 2] is Separator && ReferenceEquals(tools.Items[tools.Items.Count - 1], ToolCommand("AAALg1")), "Tools menu keeps Terminal last behind a separator");
             var layer = (MenuItem)mainMenu.Items[2];
             var mergeDown = layer.Items.OfType<MenuItem>().Single(item => item.InputGestureText == "Ctrl+E");
@@ -153,9 +153,25 @@ public partial class MainWindow
             var deadline = DateTime.UtcNow.AddSeconds(30);
             while (busy && DateTime.UtcNow < deadline) await Task.Delay(50);
             Check(!busy && !dirty, "File > Save Project invokes the real save operation and clears unsaved state");
-            reopened = new MainWindow(legacyLayerTest); reopened.liveNodePreview.IsChecked = false; reopened.Show();
+            var tabSource=Path.Combine(App.Root,"tests","fixtures","grouped.psd");
+            var originalDocument=document;
+            MarkEdited(false);
+            int undoCount=undo.Count;
+            await Shell.OpenFiles([tabSource]);
+            var secondTab=Shell.Active!;
+            Check(secondTab!=this && secondTab.document!=null && secondTab.worker.DirectoryPath!=worker.DirectoryPath,
+                "Opening a second document creates a tab with independent assets");
+            await Shell.OpenFiles([path]);
+            Check(Shell.Active==this && ReferenceEquals(document,originalDocument) && dirty && undo.Count==undoCount,
+                "Reopening an edited project selects its original tab with its undo history intact");
+            await Shell.OpenFiles([tabSource]);
+            Check(Shell.Active==secondTab,"Reopening the PSD selects the existing tab");
+            await Shell.CloseTab(secondTab);
+            Check(Shell.Active==this && dirty,"Closing the PSD returns to the edited project");
+            dirty=false;
+            reopened = new EditorWindow(legacyLayerTest).Active!; reopened.liveNodePreview.IsChecked = false; reopened.Shell.Show();
             reopened.recentFiles = new RecentFiles(historyPath); reopened.RefreshRecentFilesMenu();
-            ((MenuItem)reopened.recentFilesMenu.Items[0]).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            reopened.recentFilesMenu.Items.OfType<MenuItem>().Single(item=>Equals(item.Tag,path)).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
             deadline = DateTime.UtcNow.AddSeconds(30);
             while (reopened.busy && DateTime.UtcNow < deadline) await Task.Delay(50);
             Check(!reopened.busy && reopened.projectPath == path, "Clicking a persisted recent entry opens its project in a fresh session");
@@ -165,14 +181,14 @@ public partial class MainWindow
             Check(restored.Count == 2 && restored.All(candidate => File.Exists(reopened.worker.Asset(candidate.Image))) && !restored[^1].Visible,
                 "Reopening a saved PSD-backed project restores both imported images and their visibility");
             reopened.dirty = false; reopened.Close(); reopened = null;
-            Activate(); UpdateLayout();
-            var originalWidth = Width; Width = MinWidth; UpdateLayout();
+            Shell.Activate(); UpdateLayout();
+            var originalWidth = Shell.Width; Shell.Width = Shell.MinWidth; UpdateLayout();
             Check(new FrameworkElement[] { mainMenu, saveButton, exportButton, closeWindowButton }.All(control =>
             {
                 var origin = control.TranslatePoint(new Point(), this);
                 return origin.X >= 0 && origin.X + control.ActualWidth <= ActualWidth;
             }), "Menus, project actions and window controls fit at minimum window width");
-            Capture((FrameworkElement)Content, "minimum-width"); Width = originalWidth; UpdateLayout();
+            Capture((FrameworkElement)Content, "minimum-width"); Shell.Width = originalWidth; UpdateLayout();
             Capture((FrameworkElement)Content, "header");
             file.IsSubmenuOpen = true; await Dispatcher.Yield(DispatcherPriority.Render); UpdateLayout();
             var popup = (Popup)file.Template.FindName("PART_Popup", file);

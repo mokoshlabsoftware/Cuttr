@@ -2,11 +2,28 @@
 from dataclasses import dataclass
 
 from PIL import Image, ImageChops
+from psd_tools import PSDImage
 
 
 DEFAULT_MASK_RING = 100
 MIN_MASK_RING = 100
 MAX_MASK_RING = 4096
+
+
+class ExportPSD(PSDImage):
+    """Bound the floating-point working set while PSDImage.save builds its preview."""
+    preview_pixel_budget = 2_000_000
+
+    def composite(self, viewport=None, *args, **kwargs):
+        if viewport is not None or not self.is_updated() or self.width*self.height <= self.preview_pixel_budget:
+            return super().composite(viewport, *args, **kwargs)
+        height = max(1,self.preview_pixel_budget//self.width)
+        preview = Image.new(self.pil_mode,self.size)
+        for top in range(0,self.height,height):
+            box = (0,top,self.width,min(top+height,self.height))
+            band = super().composite(box,*args,**kwargs)
+            preview.paste(band,(0,top))
+        return preview
 
 
 def export_settings(doc):

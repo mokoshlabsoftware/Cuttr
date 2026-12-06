@@ -59,7 +59,10 @@ class HairStrands(unittest.TestCase):
             with Image.open(old['snapshot']) as im:
                 self.assertEqual(im.getpixel((25,26)),(128,0,0,255))
             self.assertFalse(any(layer.get('reconstructions') for layer in doc['layers']))
-            self.assertTrue(engine.unchanged_remainder_fill(layers['hair-generation-2']))
+            for name in ('strandB','hair-generation-2'):
+                contour_groups=layers[name]['fillerOutline']['contours']
+                self.assertTrue(any(c.get('fillGroup',0)>0 and c.get('alphaBoxBlur',0)>0 for c in contour_groups))
+            self.assertIn('no-visible-fork',final['substrand_policy'])
             self.assertEqual(strand_name(27),'strandAA')
 
     def test_one_group(self):

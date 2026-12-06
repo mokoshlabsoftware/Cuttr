@@ -9,7 +9,7 @@ namespace Cuttr.App;
 public partial class MainWindow
 {
     private readonly Menu mainMenu = new();
-    private RecentFiles recentFiles = new(App.IsTestRun ? null : RecentFiles.SettingsPath);
+    private RecentFiles recentFiles { get => Shell.Recent; set => Shell.Recent=value; }
     private readonly MenuItem recentFilesMenu = new();
     private sealed record RecentFileHeader(string Path, string Modified = "—");
     private int recentMenuGeneration;
@@ -61,6 +61,7 @@ public partial class MainWindow
         file.Items.Add(new Separator());
         AddCommand(file, L.Get("AefHa9"), ShowPreferences);
         file.Items.Add(new Separator());
+        AddCommand(file, L.Get("TabCls"), async () => await Shell.CloseTab(this), "Ctrl+W");
         AddCommand(file, L.Get("AAAMn4"), Close);
 
         var view = Top("AAAMn2");
@@ -113,7 +114,8 @@ public partial class MainWindow
         tools.Items.Add(new Separator());
         AddCommand(tools, L.Get("AAALg1"), ShowLogTerminal);
         var help = Top("AAAMn3");
-        AddCommand(help, L.Get("EBbNZy"), async () => await OpenPath(BedGamesExample), enabled: () => !busy);
+        AddCommand(help, L.Get("WkHome"), ShowCommandWiki);
+        AddCommand(help, L.Get("EBbNZy"), async () => await Shell.OpenFiles([BedGamesExample]), enabled: () => !busy);
         help.Items.Add(new Separator());
         AddCommand(help, L.Get("BciOSh"), ShowHelp);
         AddCommand(help, L.Get("CmdHlp"), async () => await RunBusy(L.Get("CmdHlp"), async token =>
@@ -123,7 +125,7 @@ public partial class MainWindow
             ShowLogTerminal();
         }), enabled: () => !busy);
         AddCommand(help, L.Get("Cvqg9P"), ShowAbout);
-        AddCommand(help, L.Get("AVerLg"), () => new AboutWindow(LicenseDocuments.LoadSamLicense(), showHistory: true) { Owner = this }.ShowDialog());
+        AddCommand(help, L.Get("AVerLg"), () => new AboutWindow(LicenseDocuments.LoadSamLicense(), showHistory: true) { Owner = Shell }.ShowDialog());
 
         documentLabel.VerticalAlignment = VerticalAlignment.Center;
         documentLabel.TextAlignment = TextAlignment.Center;
@@ -174,7 +176,7 @@ public partial class MainWindow
         RefreshRecentFilesMenu();
     }
 
-    private void RefreshRecentFilesMenu()
+    internal void RefreshRecentFilesMenu()
     {
         recentFilesMenu.Items.Clear();
         if (recentFiles.Paths.Count == 0)
@@ -188,7 +190,7 @@ public partial class MainWindow
             var item = new MenuItem { Header = new RecentFileHeader(path), HeaderTemplate = (DataTemplate)FindResource("RecentPathHeader"), ToolTip = path, Tag = path };
             item.SetResourceReference(ForegroundProperty,"TextBrush");
             Identify(item, path);
-            item.Click += async (_, e) => { e.Handled = true; await OpenPath(path); };
+            item.Click += async (_, e) => { e.Handled = true; await Shell.OpenFiles([path]); };
             recentFilesMenu.Items.Add(item);
         }
     }
@@ -217,7 +219,7 @@ public partial class MainWindow
         if (existing != null) existing.Activate();
         else
         {
-            var preferences=new PreferencesWindow { Owner = this };
+            var preferences=new PreferencesWindow { Owner = Shell };
             preferences.Closed+=(_,_)=>{RefreshRegionOutline();RefreshList();UpdateCanvasRegions();UpdateControls();RefreshInspector();};
             preferences.Show();
         }

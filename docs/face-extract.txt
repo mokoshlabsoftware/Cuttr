@@ -4,7 +4,7 @@ Select the head in Working layers and choose Layers → Face extract. For an int
 
 The package runs these selections together. Review each native crop or supply a replacement mask.
 
-Eyes     Eye division creates Eyes and head no eyes. EYE_L and EYE_R each contain sclera, retina, pupil, glint, eyelash_down and eyelash_up.
+Eyes     Eye division creates Eyes and head no eyes. EYE_L and EYE_R each contain sclera, retina, pupil, glint, eyelash_down, eyelash_up, eyelid_down and eyelid_up.
 ears     Keep the visible ears together on one layer.
 mouth    Keep the painted mouth on its own layer.
 nose     Keep the painted nose on its own layer.
@@ -17,20 +17,23 @@ In Layer recipe, open a draft, select a layer and choose Face extract. One node 
 
 Related commands
 
+Full head and body extraction — ask whether to cut the head in detail. A No keeps one intact Head and runs only the body stages. full_head_and_body_extraction prepares a whole illustration with a reviewed head, body, joint and optional digit plan.
+
 Split — divide_layer
 Merge disconnected cuts — merge_layer_islands
 Reconstruct an effect — prepare_fill_shape_reconstruction and attach_fill_shape_reconstruction
 Eye division — divide_eyes
 Face extract — face_extract
 Hair strand extraction — hair_strand_extraction
-Full hair extraction — full_hair_extraction combines major locks with their visible forks.
-Full face extraction — full_face_extraction includes both six-part eyes, facial features, skin and two eyebrows from the selected reconstruction.
-Full head extraction — full_head_extraction applies both packages to the prepared Hair and Head layers in one project.
+Detailed mouth extraction — detailed_mouth_extraction separates visible upper and lower lips, tooth rows, gums, tongue and mouth interior.
+Full hair extraction — full_hair_extraction separates Hair and head_without_hair_raw, reconstructs the scalp and extracts each brow.
+Full face extraction — full_face_extraction includes both eyes with separate lids and lashes, facial features, skin and two eyebrows from the selected reconstruction.
+Full head extraction — full_head_extraction starts on an intact head, completes the major hair cuts and brow reconstruction, extracts the face, then detaches visible strand forks.
 Insert or delete an editable Fill shape contour — edit_fill_shape_primitive.
 
 Hair substrand policy
 
-Keep a visible main strand from the root to its primary tip, including on the fringe. Cut a small branch across its base where it visibly forks. Keep highlights and unforked hair on the trunk. Use automatic pixels on the trunk's Fill shape beneath the branch attachment. Inspect the trunk alone and with the branches in place.
+Keep a visible main strand from the root to its primary tip, including on the fringe. Cut a small branch across its base where it visibly forks. Keep highlights and unforked hair on the trunk. Isolate every major lock and the retained base at native resolution, including the fringe, side locks and hair behind the ears. Trace every visible tip back to its fork. Record the named branch and stem IDs for each cut, or explicitly record that the reviewed lock has no visible fork. Center a distinct editable Fill shape cushion on both sides of each attachment, sample local hair color and soften only the cushion alpha. Inspect each side alone, then check the assembled hair at rest and in its intended swing.
 
 Layer shapes
 

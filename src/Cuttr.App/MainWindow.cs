@@ -14,7 +14,7 @@ using Cuttr.App.Controls;
 
 namespace Cuttr.App;
 
-public partial class MainWindow : Window
+public partial class MainWindow : UserControl
 {
     private readonly WorkerClient worker = new();
     private Document? document;
@@ -73,22 +73,33 @@ public partial class MainWindow : Window
     }
     private readonly bool legacyLayerTest;
 
-    public MainWindow() : this(false) {}
+    internal EditorWindow Shell { get; }
+    internal void ShowBusyCloseStatus() => L.Set(status,"Text",L.Get("BBOL6X"));
+    internal event EventHandler? Closed;
+    internal void Close() => Shell.Close();
+    internal string Title => Shell.Title;
+    internal bool IsBusy => busy;
+    internal bool NeedsConfirmation => dirty && !closingApproved;
+    internal bool HasDocument => document != null;
+    internal string? OpenedPath { get; private set; }
+    internal string? DocumentPath => projectPath ?? OpenedPath;
+    internal string TabName => (DocumentPath is {} path ? Path.GetFileName(path) :
+        document?.Name ?? L.Get("TabNew")) + (dirty ? " *" : "");
+    internal string Caption { get; private set; } = WorkingVersion.Identity;
 
-    internal MainWindow(bool legacyLayerTest)
+    internal MainWindow(EditorWindow shell, bool legacyLayerTest)
     {
+        Shell=shell;
         this.legacyLayerTest=legacyLayerTest;
         Background=B("WindowBrush");Foreground=B("TextBrush");SetResourceReference(FontFamilyProperty,SystemFonts.MessageFontFamilyKey);FontSize=13;
-        Title = WorkingVersion.Identity; Width=1420; Height=920; MinWidth=1080; MinHeight=700; WindowStartupLocation=WindowStartupLocation.CenterScreen;
-        Icon = BitmapFrame.Create(new Uri("pack://application:,,,/Cuttr.App;component/Assets/Cuttr.ico"));
-        InitializeWindowDragging();
         AllowDrop=true;
         var root=new Grid { Background=B("WindowBrush") }; L.Set(this, "Content", root);
-        root.RowDefinitions.Add(new(){Height=new GridLength(76)});
+        root.RowDefinitions.Add(new(){Height=new GridLength(108)});
         root.RowDefinitions.Add(new(){Height=new GridLength(48)});
         root.RowDefinitions.Add(new(){Height=new GridLength(1,GridUnitType.Star)});
         root.RowDefinitions.Add(new(){Height=GridLength.Auto});
         var header=new Grid();
+        header.RowDefinitions.Add(new(){Height=new GridLength(32)});
         header.RowDefinitions.Add(new(){Height=new GridLength(32)});
         header.RowDefinitions.Add(new(){Height=new GridLength(44)});
         root.Children.Add(header);
@@ -109,7 +120,7 @@ public partial class MainWindow : Window
         toolbar.Children.Add(fileActions);
         header.Children.Add(BuildTitleBar());
         var toolbarBorder=new Border{Background=B("PanelBrush"),BorderBrush=B("BorderBrush"),BorderThickness=new(0,1,0,1),Child=toolbar};
-        Grid.SetRow(toolbarBorder,1);header.Children.Add(toolbarBorder);
+        Grid.SetRow(toolbarBorder,2);header.Children.Add(toolbarBorder);
         var tabs=new DockPanel { Background=B("PanelBrush"),LastChildFill=true };
         var tabStack=new StackPanel { Orientation=Orientation.Horizontal,Margin=new(10,0,0,0) };
         foreach(var name in new[]{"Source","Nodes","Output","Art"})
@@ -131,7 +142,7 @@ public partial class MainWindow : Window
             if(document==null)return;
             try{await FlushReconstruction();}catch(Exception ex){ShowError(ex.Message);return;}
             if(samWindow?.IsVisible==true){samWindow.Activate();return;}
-            samWindow=new SamPreviewWindow(document,selectedLayerId,worker){Owner=this};
+            samWindow=new SamPreviewWindow(document,selectedLayerId,worker){Owner=Shell};
             samWindow.Show();
         });tabStack.Children.Add(samPreviewButton);
         exportSettingsButton=BuildExportSettings();tabStack.Children.Add(exportSettingsButton);
@@ -170,7 +181,7 @@ public partial class MainWindow : Window
         nodeActions.Children.Add(Button(L.Get("CfOr8U"),Undo));nodeActions.Children.Add(Button(L.Get("AVlIyu"),Redo));center.Children.Add(nodeActions);
         var stage=new Grid();Grid.SetRow(stage,1);center.Children.Add(stage);stage.Children.Add(imageCanvas);stage.Children.Add(graph);stage.Children.Add(welcome);
         var intro=Text(L.Get("EYHktT"),16,"MutedBrush");intro.Margin=new(0,16,0,24);welcome.Children.Add(intro);
-        var welcomeActions=new StackPanel{Orientation=Orientation.Horizontal};welcomeActions.Children.Add(AsyncButton(L.Get("Eiio6Y"),OpenPsd));welcomeActions.Children.Add(AsyncButton(L.Get("BBsko0"),()=>OpenPath(BedGamesExample)));welcome.Children.Add(welcomeActions);
+        var welcomeActions=new StackPanel{Orientation=Orientation.Horizontal};welcomeActions.Children.Add(AsyncButton(L.Get("Eiio6Y"),OpenPsd));welcomeActions.Children.Add(AsyncButton(L.Get("BBsko0"),()=>Shell.OpenFiles([BedGamesExample])));welcome.Children.Add(welcomeActions);
         BuildLayersWorkspace(workspace,root);
         var statusBar=new Grid{Background=B("PanelBrush")};statusBar.RowDefinitions.Add(new(){Height=GridLength.Auto});statusBar.RowDefinitions.Add(new(){Height=new GridLength(3)});statusBar.RowDefinitions.Add(new(){Height=new GridLength(39)});Grid.SetRow(statusBar,3);root.Children.Add(statusBar);
         regionWorkSummary.Foreground=B("MutedBrush");statusBar.Children.Add(regionWorkSummary);
@@ -183,7 +194,7 @@ public partial class MainWindow : Window
         status.VerticalAlignment=VerticalAlignment.Center;status.TextTrimming=TextTrimming.CharacterEllipsis;status.Foreground=B("MutedBrush");statusLine.Children.Add(status);
         worker.Progress+=(message,current,total,completedLayers,totalLayers,regionWork)=>Dispatcher.InvokeAsync(()=>UpdateWorkerProgress(message,current,total,completedLayers,totalLayers,regionWork));
         Grid.SetRowSpan(fileProgress,4);
-        fileProgress.Margin=new(0,32,0,0);
+        fileProgress.Margin=new(0,64,0,0);
         Panel.SetZIndex(fileProgress,100);
         root.Children.Add(fileProgress);
         fileProgress.Cancel.Click+=(_,_)=>CancelOperation();
@@ -239,7 +250,6 @@ public partial class MainWindow : Window
             UpdatePreview();RefreshInspector();
         };
         layerList.MouseDoubleClick+=(_,_)=>{if(mode=="Art")return;isolate.IsChecked=true;UpdatePreview();if(focusOnIsolate.IsChecked==true)FitSelection();};
-        PreviewKeyDown+=HandleKeys;
         PreviewMouseDown+=(_,_)=>
         {
             if(regionAcquisitionPopup.IsOpen && !regionAcquisitionButton.IsMouseOver)regionAcquisitionPopup.IsOpen=false;
@@ -248,8 +258,6 @@ public partial class MainWindow : Window
         };
         DragOver+=PreviewImageFileDrop;
         Drop+=HandleFileDrop;
-        Closing+=OnClosing;
-        Deactivated+=(_,_)=>{graph.CancelGesture();regionAcquisitionPopup.IsOpen=false;exportSettingsPopup.IsOpen=false;bezierCurveSettingsPopup.IsOpen=false;};
         Closed+=(_,_)=>{SaveLayerPanelLayout();timer.Stop();UiPerformance.ExportSession();shuttingDown=true;EndLiveRendering();fxRenderer?.Dispose();previewRenderer?.Dispose();comparisonWorker?.Dispose();worker.Dispose();};
         SetMode("Source");UpdateControls();RefreshInspector();L.Set(status, "Text", L.Get("AkcCPk"));
     }
@@ -261,21 +269,21 @@ public partial class MainWindow : Window
         menu.Items.Add(item);
         return item;
     }
-    private void ShowAbout()=>new AboutWindow(LicenseDocuments.LoadSamLicense()){Owner=this}.ShowDialog();
+    private void ShowAbout()=>new AboutWindow(LicenseDocuments.LoadSamLicense()){Owner=Shell}.ShowDialog();
     private async Task OpenPsd()
     {
-        var dialog=new OpenFileDialog{Title=L.Get("ARn6WR"),Filter=L.Get("AcutOf")};
-        if(dialog.ShowDialog(this)==true)await OpenPath(dialog.FileName);
+        var dialog=new OpenFileDialog{Title=L.Get("ARn6WR"),Multiselect=true,Filter=L.Get("AcutOf")};
+        if(dialog.ShowDialog(Shell)==true)await Shell.OpenFiles(dialog.FileNames);
     }
     private async Task OpenProject()
     {
-        var dialog=new OpenFileDialog{Title=L.Get("BXLUt0"),Filter=L.Get("CfDSUh")};
-        if(dialog.ShowDialog(this)==true)await OpenPath(dialog.FileName);
+        var dialog=new OpenFileDialog{Title=L.Get("BXLUt0"),Multiselect=true,Filter=L.Get("CfDSUh")};
+        if(dialog.ShowDialog(Shell)==true)await Shell.OpenFiles(dialog.FileNames);
     }
-    private async Task<bool> CanReplace()
+    internal async Task<bool> CanReplace()
     {
         if(!dirty || document==null)return true;
-        var result=MessageBox.Show(this,L.Get("DO6gGS"),L.Get("CecBOB"),MessageBoxButton.YesNoCancel,MessageBoxImage.Question);
+        var result=MessageBox.Show(Shell,L.Get("DO6gGS"),TabName,MessageBoxButton.YesNoCancel,MessageBoxImage.Question);
         if(result==MessageBoxResult.Cancel)return false;
         if(result==MessageBoxResult.Yes){await SaveProject(false);return !dirty;}
         return true;
@@ -299,7 +307,7 @@ public partial class MainWindow : Window
             await Dispatcher.Yield(DispatcherPriority.Background);
             folderRequestKey=null;folderGeneration++;folderPixels.Clear();expandedFx.Clear();editingPatchShape=null;
             foreach(var patch in loaded.Layers.SelectMany(l=>l.Reconstructions))expandedFx.Add(patch.Id);
-            samWindow?.Close();samWindow=null;EndLiveRendering();document=loaded;pendingWorkspaceEdge=null;outlinedCuts.Clear();outlinedKey=null;failedOutlineKey=null;projectPath=isProject?path:null;dirty=false;undo.Clear();redo.Clear();
+            samWindow?.Close();samWindow=null;EndLiveRendering();document=loaded;OpenedPath=Path.GetFullPath(path);pendingWorkspaceEdge=null;outlinedCuts.Clear();outlinedKey=null;failedOutlineKey=null;projectPath=isProject?path:null;dirty=false;undo.Clear();redo.Clear();
             imageCanvas.RequestFit();layerThumbnails.Clear();
             selectedLayerId=(loaded.LayerWorkspace?loaded.Layers.LastOrDefault(l=>l.HasPixels && l.Kind!="group"):null)?.Id??loaded.Layers.FirstOrDefault()?.Id;
             selectedOutputId=null;isolate.IsChecked=false;showMask=false;selectedFolderId=null;collapsedGroups.Clear();filter.Clear();
@@ -378,12 +386,12 @@ public partial class MainWindow : Window
         try { await pending.CancelAsync(); }
         catch(Exception error) { App.LogException(error,"Cancelling operation"); }
     }
-    private void ShowError(string message)=>MessageBox.Show(this,message,"Cuttr",MessageBoxButton.OK,MessageBoxImage.Warning);
+    private void ShowError(string message)=>MessageBox.Show(Shell,message,"Cuttr",MessageBoxButton.OK,MessageBoxImage.Warning);
     private void ShowLogTerminal()
     {
         var existing=Application.Current.Windows.OfType<LogTerminalWindow>().FirstOrDefault();
         if(existing!=null){if(existing.WindowState==WindowState.Minimized)existing.WindowState=WindowState.Normal;existing.Activate();}
-        else new LogTerminalWindow{Owner=this}.Show();
+        else new LogTerminalWindow{Owner=Shell}.Show();
     }
     public void SetMode(string value)
     {
@@ -477,12 +485,13 @@ public partial class MainWindow : Window
     }
     private void UpdateWindowTitle()
     {
-        if(document==null){Title=WorkingVersion.Identity;documentLabel.Text="";return;}
+        if(document==null){Caption=WorkingVersion.Identity;documentLabel.Text="";Shell.UpdateHeader(this);return;}
         var source = string.IsNullOrWhiteSpace(document.SourceName) ? document.Name : document.SourceName;
         var details = $"{document.Width} × {document.Height}{(dirty ? " *" : "")}";
         documentLabel.Text = $"{source} · {details}";
         var filename = projectPath == null ? source : Path.GetFileName(projectPath);
-        Title = $"{WorkingVersion.Identity} · {filename} · {details}";
+        Caption = $"{WorkingVersion.Identity} · {filename} · {details}";
+        Shell.UpdateHeader(this);
     }
     private string? editGroup;
     private long lastGroupedEdit;
@@ -581,7 +590,7 @@ public partial class MainWindow : Window
         if(path==null || saveAs)
         {
             var dialog=new SaveFileDialog{Title=L.Get("D6kkep"),Filter=L.Get("CfDSUh"),DefaultExt=".cuttr",FileName=path==null?document.Name+".cuttr":Path.GetFileName(path),InitialDirectory=path==null?null:Path.GetDirectoryName(path),AddExtension=true};
-            if(dialog.ShowDialog(this)!=true)return;path=dialog.FileName;
+            if(dialog.ShowDialog(Shell)!=true)return;path=dialog.FileName;
         }
         await SaveTo(path);
     }
@@ -589,6 +598,11 @@ public partial class MainWindow : Window
     {
         if(document==null || !ProjectSettingsValid)return;
         path=Path.GetFullPath(path);
+        if(Shell.HasOtherDocumentAt(this,path))
+        {
+            ShowError(L.Get("TabDup"));
+            return;
+        }
         FileInfo? saved=null;
         var timer=new Stopwatch();
         await RunBusy(L.Get("DArLXE"),async token=>
@@ -607,7 +621,7 @@ public partial class MainWindow : Window
     private void ShowSaveSummary(FileInfo file, TimeSpan elapsed)
     {
         saveSummary?.Close();
-        var window=new Window {Owner=this,Width=480,SizeToContent=SizeToContent.Height,
+        var window=new Window {Owner=Shell,Width=480,SizeToContent=SizeToContent.Height,
             ResizeMode=ResizeMode.NoResize,WindowStartupLocation=WindowStartupLocation.CenterOwner};
         LicenseWindowParts.ApplyTheme(window);
         L.Set(window,"Title",L.Get("SvDone"));
@@ -629,7 +643,7 @@ public partial class MainWindow : Window
     {
         if(document==null || !ProjectSettingsValid)return;
         var dialog=new SaveFileDialog{Title=L.Get(EditingLayers?"DCm3MR":"Eb5N7L"),Filter=L.Get("ECoTvA"),DefaultExt=".psd",AddExtension=true,FileName=document.Name+(EditingLayers?"":"-outlined")+".psd"};
-        if(dialog.ShowDialog(this)!=true)return;
+        if(dialog.ShowDialog(Shell)!=true)return;
         await ExportTo(dialog.FileName);
     }
     private async Task ExportTo(string path)
@@ -637,8 +651,7 @@ public partial class MainWindow : Window
         if(document==null || !ProjectSettingsValid)return;
         await RunBusy(L.Get(EditingLayers?"BlyExp":"EFoXdt"),async token=>
         {
-            var result=await worker.Send<JsonElement>(EditingLayers?"export":"export_outlined",document,path,token,
-                options:new { separateReconstructions=!EditingLayers && Preferences.Current.SeparateReconstructions });
+            var result=await worker.Send<JsonElement>(EditingLayers?"export":"export_outlined",document,path,token);
             L.Set(status, "Text", L.Format("CjL7QM", result.GetProperty("layers").GetInt32(), Path.GetFileName(path)));
             string pathLabel=result.GetProperty("path").GetString()??path;
             L.Set(status, "ToolTip", EditingLayers?pathLabel:L.Format("BPNHYd", pathLabel));
@@ -919,7 +932,7 @@ public partial class MainWindow : Window
     private void Zoom(double factor){if(mode=="Nodes")graph.ZoomBy(factor);else imageCanvas.ZoomBy(factor);}
     private void FitView(){if(mode=="Nodes")graph.Fit();else imageCanvas.Fit();}
     private void UpdateZoom()=>L.Set(zoomLabel, "Text", L.Format("EUgQW1", (mode=="Nodes"?graph.Zoom:imageCanvas.Zoom)));
-    private void HandleKeys(object sender,KeyEventArgs e)
+    internal void HandleKeys(object sender,KeyEventArgs e)
     {
         var key=e.Key==Key.System?e.SystemKey:e.Key;
         if(fileProgress.IsVisible)
@@ -962,9 +975,18 @@ public partial class MainWindow : Window
         if(e.Key==Key.F){FitView();e.Handled=true;}
         if(e.Key==Key.D1)SetMode("Source");if(e.Key==Key.D2)SetMode(ShowLegacyLayerControls?"Nodes":"Output");if(e.Key==Key.D3)SetMode(ShowLegacyLayerControls?"Output":"Art");
     }
+    private void ShowCommandWiki()
+    {
+        var dialog=new Window{Owner=Shell,Title=L.Get("WkHome"),Width=Math.Min(960,SystemParameters.WorkArea.Width),
+            Height=Math.Min(760,SystemParameters.WorkArea.Height),WindowStartupLocation=WindowStartupLocation.CenterOwner};
+        LicenseWindowParts.ApplyTheme(dialog);
+        dialog.Content=new CommandWiki{Margin=new Thickness(16)};
+        dialog.ShowDialog();
+    }
+
     private void ShowHelp()
     {
-        var dialog=new Window{Owner=this,Title=L.Get("EauzEu"),Width=720,Height=580,
+        var dialog=new Window{Owner=Shell,Title=L.Get("EauzEu"),Width=720,Height=580,
             WindowStartupLocation=WindowStartupLocation.CenterOwner};
         LicenseWindowParts.ApplyTheme(dialog);
         dialog.Content=new TextBox{Text=L.Get("AzdfmS")+"\n\n"+AboutWindow.PromptList(),

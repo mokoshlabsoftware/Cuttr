@@ -30,7 +30,7 @@ public partial class MainWindow
             var license=LicenseDocuments.LoadSamLicense();
             Check(license.Text.StartsWith("SAM License\nLast Updated: November 19, 2025",StringComparison.Ordinal),"Bundled official SAM License loads");
             Check(license.Sha256==LicenseDocuments.SamLicenseSha256,"Bundled license matches approved SHA-256");
-            var agreement=new LicenseAcceptanceWindow(license){Owner=this};agreement.Show();
+            var agreement=new LicenseAcceptanceWindow(license){Owner=Shell};agreement.Show();
             await Dispatcher.Yield(DispatcherPriority.Render);agreement.UpdateLayout();
             var accept=Walk(agreement).OfType<CheckBox>().Single(c=>AutomationProperties.GetAutomationId(c)=="AcceptSamLicense");
             var continueButton=Walk(agreement).OfType<Button>().Single(b=>AutomationProperties.GetAutomationId(b)=="Acceptandcontinue");
@@ -40,7 +40,7 @@ public partial class MainWindow
             Check(Walk(agreement).OfType<TextBox>().Single().Text==license.Text,"Acceptance window shows complete license text");
             Capture(agreement,"acceptance.png");
             agreement.Close();
-            var about=new AboutWindow(license){Owner=this};about.Show();
+            var about=new AboutWindow(license){Owner=Shell};about.Show();
             await Dispatcher.Yield(DispatcherPriority.Render);about.UpdateLayout();
             var tabs=Walk(about).OfType<TabControl>().Single();
             Check(((TabItem)tabs.SelectedItem).Content is CommandWiki,"About opens the offline command wiki");

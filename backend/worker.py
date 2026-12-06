@@ -7,6 +7,7 @@ import gc
 import hashlib
 import json
 import os
+from extraction_settings import cut_options, recorded_options
 from pathlib import Path, PurePosixPath
 import queue
 import shutil
@@ -41,7 +42,7 @@ from gpu_budget import gpu_stage, GPU_LOCK
 from layer_names import ascii_layer_name, normalize_layer_names
 from layer_workspace import LayerWorkspace
 from cut_jobs import CutJobQueue
-from psd_export import export_settings, prepare_masked_layer, rejection_mask
+from psd_export import ExportPSD, export_settings, prepare_masked_layer, rejection_mask
 from separation import island_name, island_regions, largest_alpha_island, merge_duplicate_islands, ownership_order, remove_artifact_islands
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -434,7 +435,7 @@ class Engine(RegionEditing, LayerWorkspace):
                             or not isinstance(clip['region'].get('layerId'), str)):
                         raise ValueError('Invalid inherited curve boundary.')
                     validate_regions([clip['region']], {clip['region']['layerId']})
-                for field in ('vectorOwnership', 'vectorOwnershipReference', 'vectorExclusion'):
+                for field in ('vectorOwnership', 'vectorOwnershipReference', 'vectorExclusion', 'browCutout'):
                     if layer.get(field) is not None:
                         validate_regions([layer[field]], {layer['id']})
                 if layer.get('divideTrace') is not None:
@@ -2040,7 +2041,7 @@ class Engine(RegionEditing, LayerWorkspace):
         masked, ring = export_settings(doc)
         if doc.get('layerWorkspace'):
             self.validate(doc)
-            psd = PSDImage.new('RGBA', (doc['width'], doc['height']))
+            psd = ExportPSD.new('RGBA', (doc['width'], doc['height']))
             verification = self.export_workspace_layers(doc, psd, masked, ring)
             if not verification:
                 raise ValueError('There are no pixel layers to export.')
@@ -2055,7 +2056,7 @@ class Engine(RegionEditing, LayerWorkspace):
         if not doc['outputs']:
             raise ValueError('There are no cut layers to export. Review the prompts or confidence threshold.')
         self.progress('Creating layered Photoshop document', 0, len(doc['outputs']))
-        psd = PSDImage.new('RGBA', (doc['width'], doc['height']))
+        psd = ExportPSD.new('RGBA', (doc['width'], doc['height']))
         count = 0
         verification = []
         for layer in doc['layers']:
@@ -2126,6 +2127,10 @@ class Engine(RegionEditing, LayerWorkspace):
             if reopened.size != (doc['width'], doc['height']) or len(layers) != count:
                 raise RuntimeError('PSD verification failed; the destination was not replaced.')
             for saved, expected in zip(layers, verification):
+                if 'visible' in expected and saved.visible != expected['visible']:
+                    raise RuntimeError('PSD layer visibility verification failed.')
+                if 'renderedDigest' in expected and hashlib.sha256(saved.topil().convert('RGBA').tobytes()).digest() != expected['renderedDigest']:
+                    raise RuntimeError('PSD reconstruction color or alpha verification failed.')
                 if ((saved.left, saved.top, saved.width, saved.height) !=
                         (expected['left'], expected['top'], expected['width'], expected['height'])):
                     raise RuntimeError('PSD layer bounds verification failed; the destination was not replaced.')
@@ -2236,13 +2241,42 @@ def serve():
                 if saved := options.get('recipeMask'):
                     path = replay_eye_map(engine, engine.workspace_split_target(doc,options['layerId']), saved)
                 result = divide_eyes(engine, doc, options['layerId'], path,
-                                     split_remainder=options.get('splitRemainder', True))
+                                     split_remainder=options.get('splitRemainder', True),
+                                     require_eyelids=options.get('requireEyelids', False))
                 result['document'] = doc
             elif op == 'fill_shape_primitive':
                 from fill_primitives import edit_primitive
                 doc, opts = request['document'], request['options']
                 anchor = edit_primitive(engine, doc, opts['layerId'], opts['kind'], opts['bounds'])
                 result = dict(document=doc, anchor=anchor)
+            elif op in ('rig_figure', 'rig_head', 'rig_hair', 'rig_plan'):
+                from pydantic import TypeAdapter
+                from rig_extraction import BodyPlan, HairPlan, HeadPlan, extract_figure, extract_head, body_infographic, hair_stage, finish_forks
+                doc, opts = request['document'], request['options']
+                plan = json.loads(Path(request['path']).read_text(encoding='utf-8-sig'))
+                if op in ('rig_figure', 'rig_plan'):
+                    plan['body'] = TypeAdapter(BodyPlan).validate_python(plan['body'])
+                if op in ('rig_hair','rig_head') or op=='rig_figure' and opts['detailedHead']:
+                    plan['head'] = TypeAdapter(HairPlan if op == 'rig_hair' else HeadPlan).validate_python(plan['head'])
+                if op == 'rig_plan':
+                    result = engine.png(body_infographic(engine,doc,opts['layerId'],plan['body'],plan.get('head_mask')),'renders')
+                elif op == 'rig_figure':
+                    plan['body']['articulate_digits'] = opts['digits']
+                    data = extract_figure(engine,doc,opts['layerId'],plan['head_mask'],plan.get('head'),plan['body'],
+                                          detailed_head=opts['detailedHead'])
+                    result = dict(document=doc,id=data['face']['parts']['base'] if data['detailed_head'] else data['head_id'])
+                elif op == 'rig_hair':
+                    head, _, hair = hair_stage(engine,doc,opts['layerId'],plan['head'])
+                    finish_forks(engine,doc,hair,plan['head']['hair'])
+                    result = dict(document=doc,id=head)
+                else:
+                    data = extract_head(engine,doc,opts['layerId'],plan['head'])
+                    result = dict(document=doc,id=data['face']['parts']['base'])
+            elif op == 'detailed_mouth_extraction':
+                from mouth_extraction import divide_mouth
+                doc = request['document']
+                result_parts = divide_mouth(engine,doc,request['options']['layerId'],dict(path=request['path']))
+                result = dict(document=doc,id=next(iter(result_parts['parts'].values())))
             elif op == 'hair_package_cut':
                 from extraction_packages import hair_cut
                 from hair_strands import strand_name
@@ -2260,13 +2294,15 @@ def serve():
                 from face_extract import extract_face
                 result, options = request['document'], request['options']
                 extract_face(engine, result, options['layerId'], options['masks'],bundle_eyes=options.get('bundleEyes',False),
-                             brows=options.get('brows'),brow_skin_mask=options.get('browSkinMask'))
+                             brows=options.get('brows'),brow_skin_mask=options.get('browSkinMask'),cut_settings=recorded_options(options) if 'outlineExpansionPx' in options else None)
             elif op == 'divide_model':
                 from multi_division import divide_model
                 result, options = request['document'], request['options']
                 _, count = divide_model(engine,result,options['layerId'],options['masks'],options['remainderName'],
-                    remainder_fill=options.get('remainderFill'), island_area_percent=options.get('islandAreaPercent',0),
-                    min_loop_area=options.get('minLoopArea',1),hair_cut=options.get('hairCut',False),split_remainder=options.get('splitRemainder',True))
+                    remainder_fill=options.get('remainderFill'), remainder_joint_fills=options.get('remainderJointFills'),
+                    island_area_percent=options.get('islandAreaPercent',0),
+                    min_loop_area=options.get('minLoopArea',1),hair_cut=options.get('hairCut',False),
+                    split_remainder=options.get('splitRemainder',True),**recorded_options(options,multi=True))
                 result = dict(document=result,remainderIslandCount=count)
             elif op == 'divide_layer':
                 result, options = request['document'], request['options']
@@ -2280,7 +2316,7 @@ def serve():
                     filename=path, bounds=bounds, region_id=options.get('regionId'),
                     island_area_percent=options.get('islandAreaPercent', 5), min_loop_area=options.get('minLoopArea',16),
                     split_remainder=options.get('splitRemainder', True), island_counts=counts,
-                    first_on_top=options.get('firstOnTop', False))
+                    first_on_top=options.get('firstOnTop', False),**recorded_options(options))
                 if options.get('reportIslands'):
                     result = dict(document=result, remainderIslandCount=counts[1])
             elif op == 'extrude_common_edge':
@@ -2405,8 +2441,7 @@ def serve():
             elif op == 'load': result = engine.load(request['path'])
             elif op == 'load_workspace': result = engine.open_layer_workspace(engine.load(request['path']))
             elif op == 'export':
-                result = engine.export(dict(request['document'], separateReconstructions=(request.get('options') or {}).get(
-                    'separateReconstructions', False)), request['path'], temp_token=request.get('tempToken'))
+                result = engine.export(request['document'], request['path'], temp_token=request.get('tempToken'))
             elif op == 'export_outlined': result = engine.export_outlined(request['document'], request['path'], temp_token=request.get('tempToken'))
             elif op == 'outline_preview': result = engine.outlined_document(request['document'])
             elif op == 'merge_outputs': result = engine.merge_outputs(request['document'], request.get('options'))
@@ -2443,7 +2478,20 @@ def serve():
             elif op == 'preview': result = engine.preview(request['document'])
             elif op == 'ping': result = dict(status='ready', directory=str(engine.directory))
             else: raise ValueError(f'Unknown operation: {op}')
-            emit(dict(id=request_id, event='result', data=result))
+            if request.get('documentResultFile'):
+                # Large editable manifests otherwise require several full copies
+                # in both processes just to decode one stdout protocol line.
+                name = 'document-result-' + uuid.UUID(request_id).hex + '.json'
+                manifest = engine.directory / name
+                try:
+                    with manifest.open('w', encoding='utf-8') as stream:
+                        json.dump(result, stream, ensure_ascii=False, separators=(',', ':'))
+                    emit(dict(id=request_id, event='result', documentResultFile=True))
+                except Exception:
+                    manifest.unlink(missing_ok=True)
+                    raise
+            else:
+                emit(dict(id=request_id, event='result', data=result))
         except Exception as error:
             traceback.print_exc(file=sys.stderr)
             # Most large allocations are guarded by gpu_stage(), but keep the

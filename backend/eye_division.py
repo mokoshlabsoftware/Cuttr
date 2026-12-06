@@ -17,7 +17,7 @@ def command_reference():
     import json
     pages = json.loads((Path(__file__).resolve().parents[1] / 'docs/command-wiki.json').read_text(encoding='utf-8'))
     return '\n\n'.join(page['title']+'\n'+'\n'.join(f'{name} — {description}'
-                        for name, description in page['commands']) for page in pages)
+                        for name, description in page['commands']) for page in pages if page['commands'])
 
 
 def replay_eye_map(engine, source, spec):
@@ -37,7 +37,7 @@ def replay_eye_map(engine, source, spec):
     return path
 
 
-def divide_eyes(engine, doc, layer_id, map_path, *, split_remainder=True):
+def divide_eyes(engine, doc, layer_id, map_path, *, split_remainder=True, require_eyelids=False):
     source = engine.workspace_split_target(doc, layer_id)
     if source.get('isLatent'):
         raise ValueError('Select the active face or head layer.')
@@ -60,8 +60,12 @@ def divide_eyes(engine, doc, layer_id, map_path, *, split_remainder=True):
             raise ValueError('The eye map is empty.')
         bounds = (left + box[0], top + box[1], left + box[2], top + box[3])
         codes, aperture, iris = map(np.asarray, opened.crop(box).split())
-    if set(np.unique(codes)) - {0} != set(PARTS):
-        raise ValueError('Use all six visible paint labels and zero for background.')
+    present = set(np.unique(codes)) - {0}
+    parts_by_code = dict(PARTS)
+    if require_eyelids or present.intersection((208, 224)):
+        parts_by_code.update({208: 'eyelid_down', 224: 'eyelid_up'})
+    if present != set(parts_by_code):
+        raise ValueError('Include all eye paint labels. New eye maps need lower and upper eyelid skin (208 and 224).')
     if any(not np.isin(channel, (0, 255)).all() for channel in (aperture, iris)):
         raise ValueError('Use binary sclera and iris fill shape channels.')
     if ((codes == 32) & (aperture == 0)).any() or (np.isin(codes, (64, 96)) & (iris == 0)).any():
@@ -85,7 +89,7 @@ def divide_eyes(engine, doc, layer_id, map_path, *, split_remainder=True):
     irises = {}
     for side in (left_opening, right_opening):
         on_eye = (sides == side) & visible
-        if not set(PARTS).issubset(np.unique(codes[on_eye])):
+        if not set(parts_by_code).issubset(np.unique(codes[on_eye])):
             raise ValueError('Every eye part must intersect visible paint on each eye.')
         disk_ids = np.unique(disks[(codes == 64) & on_eye])
         if len(disk_ids) != 1 or disk_ids[0] in irises.values():
@@ -100,11 +104,15 @@ def divide_eyes(engine, doc, layer_id, map_path, *, split_remainder=True):
     steps = ensure_recipe(doc)
     start = len(steps)
     divided = engine.divide_workspace_layer(doc, layer_id, 'Eyes', HEAD_NO_EYES,
-        filename=mask_file(codes > 0), bounds=bounds, island_area_percent=0, min_loop_area=0,
+        filename=mask_file(codes > 0), bounds=bounds,
+        island_area_percent=.005 if 224 in parts_by_code else 0, min_loop_area=0,
         split_remainder=split_remainder, island_counts=counts)
     branch_id = doc['recipeSteps'][-1]['branchId']
     eyes = divided[0]
-    divided[1:] = sorted(divided[1:],key=lambda p:p['width']*p['height'],reverse=True)
+    def painted_area(piece):
+        with Image.open(engine.path(piece['image'])) as opened:
+            return sum(opened.getchannel('A').histogram()[128:])
+    divided[1:] = sorted(divided[1:],key=painted_area,reverse=True)
     for remainder in divided[1:]:
         remainder['eyeSourceId'] = eyes['id']
     # Divide places the retained face above both inferred irises. Organize the
@@ -119,14 +127,14 @@ def divide_eyes(engine, doc, layer_id, map_path, *, split_remainder=True):
     outputs.extend(target(p) | dict(role=f'head:{i}') for i,p in enumerate(divided[1:]))
     for folder_name, side, owner in zip(('EYE_L', 'EYE_R'), (left_opening, right_opening), eye_sources):
         entries = []
-        for code, name in PARTS.items():
+        for code, name in parts_by_code.items():
             path = mask_file((codes == code) & (sides == side))
             mask, shape = engine.read_workspace_mask(doc, owner, path, name, 'auto', bounds)
             entries.append(dict(prompt=name, ownershipMask=engine.png(mask, 'masks'), region=shape))
         engine.split_workspace_pixels(doc, owner, entries, {})
         pieces = {p['name']: p['id'] for p in doc['layers'] if p.get('vectorParentId') == owner['id']}
-        if set(pieces) != set(PARTS.values()):
-            raise ValueError('The registered map did not produce six eye layers on each side.')
+        if set(pieces) != set(parts_by_code.values()):
+            raise ValueError('The registered map did not produce every requested eye layer.')
         folder = engine.create_workspace_folder(doc, folder_name,
             list(pieces.values()) if not owner.get('parentId') else [], owner.get('folderId') or branch_id)
         folders[folder_name] = folder['id']

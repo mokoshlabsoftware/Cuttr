@@ -8,7 +8,7 @@ from functools import cached_property
 
 import numpy as np
 from layer_paint import paint_assets, paint_over, read_paint
-from PIL import Image, ImageChops
+from PIL import Image, ImageChops, ImageFilter
 from psd_tools.api.layers import Group, PixelLayer
 from cast_shadow import measured_alpha, remove_shadow, shadow_paint
 
@@ -23,6 +23,9 @@ from layer_effects import apply_effects, correct_reconstruction
 from folder_effects import folder_composites
 from layer_stack import insert_after, render_tree, stack_ids
 from shape_offset import offset_coverage, expanded_bounds
+from region_expand import outline_region
+from extraction_settings import fill_defaults
+from surface_fill import surrounding_tiles
 import merge_dependencies
 import layer_recipe
 
@@ -264,20 +267,16 @@ class LayerWorkspace:
                 append_layer(dict(composite, id='', name=owner['name'], visible=True, kind='pixel', hasPixels=True), group)
             return True
 
-        def append_layer(layer, parent, ancestors_visible=True):
+        def append_layer(layer, parent, ancestors_visible=True, rendered=None):
             if layer.get('isLatent'):
                 return
             if not layer['hasPixels']:
                 return
             self.progress(f"Exporting {layer['name']}", len(verification), len(layers))
-            with Image.open(self.path(layer['image'])) as opened:
-                pixels = opened.convert('RGBA')
-            patches = []
-            if layer.get('reconstructions') and doc.get('separateReconstructions'):
-                pixels, _ = self.render_workspace_piece(doc, layer, stages=True)
-                patches = list(self.reconstruction_patches(layer, pixels.getchannel('A')))
-                if layer.get('paint'):
-                    patches.append(read_paint(self,layer,layer))
+            pixels = rendered
+            if pixels is None:
+                with Image.open(self.path(layer['image'])) as opened:
+                    pixels = opened.convert('RGBA')
             left, top = layer['left'], layer['top']
             mask = None
             if masked:
@@ -296,27 +295,14 @@ class LayerWorkspace:
             exported = PixelLayer.frompil(pixels, parent, name=layer['name'], left=left, top=top)
             exported.name=layer['name']
             exported.visible = layer['visible'] and ancestors_visible
-            item = dict(left=left, top=top, width=pixels.width, height=pixels.height)
+            item = dict(left=left, top=top, width=pixels.width, height=pixels.height, visible=exported.visible)
+            if rendered is not None and not masked:
+                item['renderedDigest'] = hashlib.sha256(pixels.tobytes()).digest()
             if mask is not None:
                 exported.create_mask(mask, left=left, top=top)
                 item.update(pixels=hashlib.sha256(pixels.tobytes()).digest(),
                             mask=hashlib.sha256(mask.tobytes()).digest())
             verification.append(item)
-            for index, (patch, (dx, dy)) in enumerate(patches, 1):
-                if not patch.getbbox():
-                    continue
-                x, y = layer['left'] + dx, layer['top'] + dy
-                overlay = PixelLayer.frompil(patch, parent, name=f"{layer['name']} - Reconstruction {index}", left=x, top=y)
-                suffix = 'Paint' if layer.get('paint') and index == len(patches) else f'Reconstruction {index}'
-                overlay.name=f"{layer['name']} - {suffix}"[:255]
-                overlay.visible = exported.visible
-                item = dict(left=x, top=y, width=patch.width, height=patch.height)
-                if masked:
-                    mask = Image.new('L', patch.size, 255)
-                    overlay.create_mask(mask, left=x, top=y)
-                    item.update(pixels=hashlib.sha256(patch.tobytes()).digest(), mask=hashlib.sha256(mask.tobytes()).digest())
-                verification.append(item)
-
         owners = by_id | {f['id']: f for f in doc.get('layerFolders', [])}
 
         def append_nodes(nodes, parent):
@@ -333,6 +319,26 @@ class LayerWorkspace:
                         append_nodes(children, group)
 
         append_nodes(render_tree(doc), psd)
+        # Render the full attachment stack even when its owner or attachment is hidden.
+        for owner in layers:
+            if not owner.get('reconstructions'):
+                continue
+            silhouette = None
+            if any(p.get('effects') is None or any(f.get('legacyBaked') for f in p['effects'])
+                   for p in owner['reconstructions']):
+                if owner.get('vectorSource') and not owner.get('castShadow'):
+                    base, _ = self.render_workspace_piece(doc,owner,stages=True)
+                    silhouette = base.getchannel('A')
+                else:
+                    with Image.open(self.path(owner['image'])) as opened:
+                        silhouette = opened.getchannel('A')
+            for index, (pixels,(dx,dy)) in enumerate(self.reconstruction_patches(
+                    owner,silhouette,include_hidden=True),1):
+                suffix = f" - Reconstruction {index}"
+                tile = dict(id='', name=owner['name'][:255-len(suffix)]+suffix,hasPixels=True,
+                            left=owner['left']+dx,top=owner['top']+dy,
+                            visible=False, kind='pixel')
+                append_layer(tile,psd,rendered=pixels)
         return verification
 
     def workspace_piece(self, doc, layer, image, offset, name, geometry, index, identity=None):
@@ -382,7 +388,8 @@ class LayerWorkspace:
 
     def divide_workspace_layer(self, doc, layer_id, first_name, remainder_name, *, filename=None,
                                region_id=None, space='auto', bounds=None, island_area_percent=5, min_loop_area=16,
-                               split_remainder=True, island_counts=None, first_on_top=False):
+                               split_remainder=True, island_counts=None, first_on_top=False, alpha_magnet_px=0,
+                               outline_expansion_px=0, fill_settings=None):
         source = self.workspace_split_target(doc, layer_id)
         names = [name.strip() for name in (first_name, remainder_name)]
         if not all(names) or names[0].casefold() == names[1].casefold():
@@ -409,7 +416,16 @@ class LayerWorkspace:
         with Image.open(self.path(source['image'])) as opened:
             image = opened.convert('RGBA')
         visible = np.asarray(image.getchannel('A')) > 0
-        first = np.asarray(mask) >= 128
+        evidence, offset = registered if registered is not None else (mask,(0,0))
+        if type(alpha_magnet_px) is not int or not 0 <= alpha_magnet_px <= 64:
+            raise ValueError('Alpha magnet distance must be 0 to 64 source pixels.')
+        magnet = None
+        if alpha_magnet_px and (source.get('layerOutline') or {}).get('contours') and mask.getbbox():
+            from alpha_magnet import AlphaMagnet
+            magnet = AlphaMagnet(source['layerOutline'],alpha_magnet_px)
+            magnet_box=mask.getbbox()
+            mask = magnet.expand(mask,visible,self.curve_options(doc)['tolerance'])
+        first = outline_region(np.asarray(mask) >= 128, outline_expansion_px)
         from divide_topology import DivideFitter, bridge_seam_fringes, extend_named_mask, remove_corner_specks, repair_seam_pinholes, trace_owner
         from outline_artifacts import clean_divide_outline
         labels = np.zeros(visible.shape, dtype=np.int32)
@@ -456,11 +472,15 @@ class LayerWorkspace:
             piece['divideTrace'] = dict(tolerance=tolerance,rings=rings)
             outline = piece['layerOutline']
             outline['contours'] = fitter.contours(rings,(piece['left'],piece['top']),tolerance)
+            if magnet:
+                magnet.fit_piece(piece,source,visible,magnet_box)
             clean_divide_outline(outline,min_loop_area,island_area_percent,protect_seams=True)
             piece['vectorOwnershipReference'] = copy.deepcopy(outline)
             if owner > 1:
                 # Each remainder, including a separated island, owns an independent fill.
                 self.initialize_remainder_fill(piece, doc)
+                if fill_settings is not None:
+                    piece['fillerSettings'] = dict(fill_settings)
         fitter.validate_pairs()
         branch = dict(id='folder-'+uuid.uuid4().hex, scope='Source', visible=True, name=source['name'],
                       parentFolderId=None if source.get('isInitialImage') else source.get('folderId'))
@@ -478,7 +498,12 @@ class LayerWorkspace:
             split_remainder=split_remainder)
         if first_on_top:
             step['firstOnTop'] = True
-        evidence, offset = registered if registered is not None else (mask,(0,0))
+        if alpha_magnet_px:
+            step['alphaMagnetPx'] = alpha_magnet_px
+        if outline_expansion_px:
+            step['outlineExpansionPx'] = outline_expansion_px
+        if fill_settings is not None:
+            step['fillDefaults'] = dict(fill_settings)
         step['mask'] = layer_recipe.pack_mask(source, evidence, offset)
         layer_recipe.ensure_recipe(doc).append(step)
         doc['layers'] = updated['layers']
@@ -622,7 +647,9 @@ class LayerWorkspace:
             return False
         fill = layer.get('fillerOutline')
         owned = layer.get('vectorOwnership')
-        if not fill or not owned or fill.get('edited') or fill.get('pushPull') or layer.get('fillerSettings'):
+        if fill and any(c.get('alphaBoxBlur',0) for c in fill['contours']):
+            return False
+        if not fill or not owned or fill.get('edited') or fill.get('pushPull'):
             return False
         def curves(shape):
             return [(c.get('fillGroup', 0), [tuple(v[k] for k in ('x','y','inX','inY','outX','outY'))
@@ -678,7 +705,7 @@ class LayerWorkspace:
                         vertex.pop(key, None)
             shape['id'] = 'filler:' + layer_id
             if not layer.get('fillerOutline') or self.unchanged_remainder_fill(layer):
-                layer['fillerSettings'] = DEFAULT_FILLER_SETTINGS | (layer.get('fillerSettings') or {})
+                layer['fillerSettings'] = fill_defaults() | (layer.get('fillerSettings') or {})
                 if full_silhouette is None:
                     full_silhouette = not layer.get('castShadow')
             layer.update(fillerOutline=shape, fillOccluderId=occluder_id)
@@ -687,6 +714,63 @@ class LayerWorkspace:
         layer.pop('fillShapeFromCut', None)
         self.edit_workspace_outline(doc, layer_id)
         return layer
+
+    def workspace_fill_mask(self, geometry, origin, frame):
+        if not any(c.get('alphaBoxBlur',0) for c in geometry['contours']):
+            return self.workspace_curve_mask(geometry,origin,frame)
+        groups={}
+        for contour in geometry['contours']:
+            groups.setdefault(contour.get('fillGroup',0),[]).append(contour)
+        x,y,w,h=frame
+        combined=Image.new('L',(w,h))
+        for contours in groups.values():
+            group=dict(geometry,contours=contours)
+            radius=contours[0].get('alphaBoxBlur',0)
+            if type(radius) is not int or not 0<=radius<=128:
+                raise ValueError('Fill shape alpha blur must be 0 to 128 pixels.')
+            if radius:
+                # Scale the entire group, including holes, about one fixed
+                # layer-local center. Its editable control points stay intact.
+                l,t,r,b = region_bounds(group)
+                cx,cy = (l+r)/2,(t+b)/2
+                scale = contours[0].get('blurScalePercent',90) / 100
+                scaled = []
+                for contour in contours:
+                    vertices = []
+                    for v in contour['vertices']:
+                        point = dict(v)
+                        for k in ('x','inX','outX'):
+                            point[k] = cx + scale*(v[k]-cx)
+                        for k in ('y','inY','outY'):
+                            point[k] = cy + scale*(v[k]-cy)
+                        vertices.append(point)
+                    scaled.append(dict(contour,vertices=vertices))
+                group = dict(group,contours=scaled)
+            l,t,r,b=expanded_bounds(group,region_bounds(group))
+            left=max(x,origin[0]+math.floor(l)-radius-1)
+            top=max(y,origin[1]+math.floor(t)-radius-1)
+            right=min(x+w,origin[0]+math.ceil(r)+radius+1)
+            bottom=min(y+h,origin[1]+math.ceil(b)+radius+1)
+            if right<=left or bottom<=top:continue
+            # The extra halo makes cropped previews agree with the full layer.
+            tile=(left-radius,top-radius,right-left+2*radius,bottom-top+2*radius)
+            mask=self.workspace_curve_mask(group,origin,tile)
+            if radius:
+                edge=mask.filter(ImageFilter.BoxBlur(radius)).point(lambda v:min(255,2*v))
+                mask=ImageChops.lighter(mask,edge).crop((radius,radius,mask.width-radius,mask.height-radius))
+            box=(left-x,top-y,right-x,bottom-y)
+            combined.paste(ImageChops.lighter(combined.crop(box),mask),box[:2])
+        return combined
+
+    def set_fill_group_blur(self,doc,layer_id,group,radius):
+        if type(group) is not int or type(radius) is not int or not 0<=radius<=128:
+            raise ValueError('Choose a Fill shape group and a blur radius from 0 to 128 pixels.')
+        layer=self.workspace_split_target(doc,layer_id)
+        contours=[c for c in (layer.get('fillerOutline') or {}).get('contours',[]) if c.get('fillGroup',0)==group]
+        if not contours or layer.get('isInitialImage'):
+            raise ValueError('Choose an existing editable Fill shape group.')
+        for c in contours:c['alphaBoxBlur']=radius
+        self.update_workspace_cuts(doc,{layer_id})
 
     def workspace_curve_mask(self, geometry, origin, frame, *, push_pull=None):
         x, y, width, height = frame
@@ -748,7 +832,8 @@ class LayerWorkspace:
         return piece
 
     def projected_outline(self, layer, field, frame):
-        return self.workspace_curve_mask(layer[field], (layer['left'], layer['top']), frame)
+        render=self.workspace_fill_mask if field=='fillerOutline' else self.workspace_curve_mask
+        return render(layer[field], (layer['left'], layer['top']), frame)
 
     def render_cast_shadow(self, doc, layer, frame, receiver_pixels):
         parent = next(item for item in doc['layers'] if item['id'] == layer['vectorParentId'])
@@ -819,8 +904,56 @@ class LayerWorkspace:
         edge = (coverage > 0) & ((coverage < 255) | ~binary_erosion(core))
         return edge[1:-1, 1:-1]
 
+    def strand_donor_tiles(self, filler, frame, rendered, occluder, doc=None):
+        """Extend each strand's local paint bands across its own attachment."""
+        from scipy.ndimage import distance_transform_edt
+        groups = {}
+        for contour in filler['contours']:
+            if contour.get('sampleStrandColor') or contour.get('surfaceDonorId'):
+                groups.setdefault(contour.get('fillGroup',0), []).append(contour)
+        if not groups:
+            return
+        source = np.asarray(rendered)
+        for contours in groups.values():
+            shape = dict(filler, contours=contours)
+            l,t,r,b = expanded_bounds(shape,region_bounds(shape))
+            pad = max(c.get('alphaBoxBlur',0) for c in contours) + 3
+            donor_id=contours[0].get('surfaceDonorId')
+            if donor_id:
+                # Sample the original cut of the reviewed material, including
+                # the sides that subsequently became separate moving strands.
+                reach=20
+                left,top=frame[0]+math.floor(l)-reach,frame[1]+math.floor(t)-reach
+                width,height=math.ceil(r-l)+2*reach+2, math.ceil(b-t)+2*reach+2
+                tile=(left,top,width,height)
+                donor=self.workspace_split_target(doc,donor_id)
+                raw,has_parent=self.workspace_source_pixels(doc,donor,tile)
+                evidence=np.asarray(self.mask_source_pixels(raw,self.cut_coverage(donor,tile,raw,has_parent)))
+                footprint=np.asarray(self.workspace_fill_mask(shape,frame[:2],tile))>0
+                support=evidence[:,:,3]>=128
+                for dx,dy,coverage,colors in surrounding_tiles(evidence,footprint & ~support,support,reach):
+                    yield left-frame[0]+dx,top-frame[1]+dy,np.asarray(coverage),colors
+                continue
+            x,y = max(0,math.floor(l)-pad), max(0,math.floor(t)-pad)
+            right,bottom = min(frame[2],math.ceil(r)+pad),min(frame[3],math.ceil(b)+pad)
+            if right <= x or bottom <= y:
+                continue
+            tile = (frame[0]+x,frame[1]+y,right-x,bottom-y)
+            footprint = np.asarray(self.workspace_fill_mask(shape,frame[:2],tile))
+            pixels = source[y:bottom,x:right]
+            weight = np.minimum(pixels[:,:,3],footprint)
+            if occluder is not None:
+                weight = np.where(occluder[y:bottom,x:right] == 0,weight,0)
+            if not weight.any():
+                continue
+            # Use the nearest solid strand sample inside this socket. Averaging
+            # a broad neighborhood across the cut collapses adjacent paint bands.
+            donors = weight >= min(240,int(weight.max()))
+            sy,sx = distance_transform_edt(~donors,return_distances=False,return_indices=True)
+            yield x,y,footprint,pixels[sy,sx,:3]
+
     @staticmethod
-    def apply_workspace_fill(rendered, fill, occluder, full_silhouette=False, settings=None, preview=None, *, outline_edge):
+    def apply_workspace_fill(rendered, fill, occluder, full_silhouette=False, settings=None, preview=None, *, outline_edge, strand_tiles=()):
         from scipy.ndimage import binary_dilation, distance_transform_edt
         source = np.asarray(rendered)
         pixels = source.copy()
@@ -867,12 +1000,26 @@ class LayerWorkspace:
                     support = donors
                     replacement = np.where(fringe, 255, 0).astype(np.uint8)
         missing = (fill > alpha) | ((fill > 0) & (replacement > 0))
+        if strand_tiles and not support.any():
+            support = (source[:,:,3] > 0) & ~covered
         # Hair remains on its own layer. Only the inferred scalp footprint
         # receives new color where Hair covered the parent.
         if missing.any() and support.any():
             radius, blur = settings['samplingRadius'], settings['distanceBlur']
             cross_blur = settings['crossBlur']
+            if settings.get('sampleAllSides'):
+                surrounding = [(x,y,np.asarray(coverage),colors) for x,y,coverage,colors in
+                    surrounding_tiles(source,missing,support,max(4,min(radius+clearance,64)))]
+                strand_tiles = [*surrounding,*strand_tiles]
             def paint(dest,y,x,colors):
+                if strand_tiles:
+                    colors = colors.astype(np.float32,copy=True)
+                    for left,top,footprint,donors in strand_tiles:
+                        h,w = footprint.shape
+                        i = np.flatnonzero((x>=left) & (x<left+w) & (y>=top) & (y<top+h))
+                        i = i[footprint[y[i]-top,x[i]-left] > 0]
+                        strength = np.minimum(1,footprint[y[i]-top,x[i]-left] / fill[y[i],x[i]])[:,None]
+                        colors[i] += strength * (donors[y[i]-top,x[i]-left] - colors[i])
                 old = pixels[y,x]
                 available = old[:,3].astype(np.float32)
                 footprint = fill[y,x]
@@ -943,6 +1090,8 @@ class LayerWorkspace:
                 mask = Image.fromarray(np.where((labels == component) & (labels != 0), np.asarray(mask), 0))
         else:
             mask = self.projected_outline(layer, 'layerOutline', frame)
+        if exclusion:=layer.get('browCutout'):
+            mask=ImageChops.subtract(mask,self.workspace_curve_mask(exclusion,origin,frame))
         if not has_parent:
             for clip in layer.get('vectorClips', []):
                 coverage = self.workspace_curve_mask(clip['region'], (clip['left'], clip['top']), frame)
@@ -959,7 +1108,7 @@ class LayerWorkspace:
             return False
         frame = tuple(layer[k] for k in ('left','top','width','height'))
         if tuple(previous['frame']) != frame or any(layer.get(k) for k in
-                ('fillerOutline','castShadow','effects','reconstructions','reconstructionSource','mergeInputs','paint','commonAreas','commonEdgeWidths')):
+                ('fillerOutline','browCutout','castShadow','effects','reconstructions','reconstructionSource','mergeInputs','paint','commonAreas','commonEdgeWidths')):
             return False
         if any(l.get('castShadow') and l.get('vectorParentId') == layer['id'] for l in doc['layers']):
             return False
@@ -1026,7 +1175,7 @@ class LayerWorkspace:
         # An untouched fill occupying only the cut has no missing material. Preserve
         # the source antialiasing and let a shared outline edit move its visible edge.
         if (filler := layer.get('fillerOutline')) and not self.unchanged_remainder_fill(layer):
-            fill = np.asarray(self.workspace_curve_mask(filler, frame[:2], frame))
+            fill = np.asarray(self.workspace_fill_mask(filler, frame[:2], frame))
             child = next((candidate for candidate in doc['layers'] if candidate['id'] == layer.get('fillOccluderId')), None)
             occluder = None
             if child is not None:
@@ -1039,8 +1188,9 @@ class LayerWorkspace:
             stream = getattr(self,'filler_stream',None)
             if not stages and stream and stream[0]==layer['id']:
                 preview = FillerPreview(layer,stream[1],stream[2],finish_pixels,any(f.get('visible',True) for f in effects))
+            strand_tiles = list(self.strand_donor_tiles(filler,frame,rendered,occluder,doc))
             rendered = self.apply_workspace_fill(rendered, fill, occluder, layer.get('fillerIsSilhouette', False),
-                layer.get('fillerSettings'),preview,outline_edge=self.workspace_outline_edge(layer,frame))
+                layer.get('fillerSettings'),preview,outline_edge=self.workspace_outline_edge(layer,frame),strand_tiles=strand_tiles)
         if preview and preview.nonlocal_effects:
             patches=None  # A color-dependent layer effect may also change alpha.
         rendered = finish_pixels(rendered)
@@ -1106,13 +1256,13 @@ class LayerWorkspace:
         patch.putalpha(ImageChops.darker(patch.getchannel('A'), clip))
         return patch
 
-    def reconstruction_patches(self, layer, silhouette):
+    def reconstruction_patches(self, layer, silhouette, *, include_hidden=False):
         for attachment in layer.get('reconstructions', []):
-            if not attachment.get('visible', True):
+            if not include_hidden and not attachment.get('visible', True):
                 continue
             left = attachment['left'] - layer['left']
             top = attachment['top'] - layer['top']
-            clip = self.attachment_clip(layer, attachment, silhouette)
+            clip = self.attachment_clip(layer, attachment, silhouette) if silhouette is not None else None
             patch = self.render_attachment_stack(attachment, attachment.get('effects'), clip)
             if attachment.get('paint'):
                 paint, (x, y) = read_paint(self,attachment,layer)
@@ -1291,6 +1441,14 @@ class LayerWorkspace:
             from divide_topology import DivideFitter
             fitted = dict(contours=DivideFitter(evidence['tolerance']).contours(
                 evidence['rings'],frame[:2],fitting['tolerance']))
+            if radius := evidence.get('alphaMagnetPx'):
+                from alpha_magnet import AlphaMagnet
+                parent = self.workspace_split_target(doc,layer['vectorParentId'])
+                with Image.open(self.path(parent['image'])) as opened:
+                    support=np.asarray(opened.getchannel('A'))>0
+                delta=(frame[0]-parent['left'],frame[1]-parent['top'])
+                bounds=np.asarray(evidence['alphaMagnetBounds'])-np.tile([parent['left'],parent['top']],2)
+                fitted,_=AlphaMagnet(parent['layerOutline'],radius).align(fitted,delta,support,bounds)
         else:
             owned = np.asarray(self.projected_outline(layer, 'vectorOwnership', frame)) >= 128
             pixels,_ = self.workspace_source_pixels(doc, layer, frame)
@@ -1401,6 +1559,12 @@ class LayerWorkspace:
             if filler := layer.get('fillerOutline'):
                 if filler['contours']:
                     fx0,fy0,fx1,fy1 = expanded_bounds(filler, region_bounds(filler))
+                    for contour in filler['contours']:
+                        blur=contour.get('alphaBoxBlur',0)
+                        if blur:
+                            group=dict(filler,contours=[contour])
+                            l,t,r,b=expanded_bounds(group,region_bounds(group))
+                            fx0,fy0,fx1,fy1=min(fx0,l-blur),min(fy0,t-blur),max(fx1,r+blur),max(fy1,b+blur)
                     new_left = min(left,new_left,max(0,left+math.floor(fx0)))
                     new_top = min(top,new_top,max(0,top+math.floor(fy0)))
                     right = max(left+width,right,min(doc['width'],left+math.ceil(fx1)))
@@ -1414,7 +1578,7 @@ class LayerWorkspace:
                 self.rebase_workspace_regions(doc, layer_id, offset, new_size)
                 for shape in shapes:
                     self.offset_workspace_contours(shape, offset)
-                for name in ('vectorOwnership', 'vectorOwnershipReference', 'vectorExclusion'):
+                for name in ('vectorOwnership', 'vectorOwnershipReference', 'vectorExclusion', 'browCutout'):
                     if layer.get(name):
                         self.offset_workspace_contours(layer[name], offset)
                 layer.update(left=new_left, top=new_top, width=new_size[0], height=new_size[1])

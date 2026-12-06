@@ -5,7 +5,7 @@ using System.Text.Json.Serialization.Metadata;
 
 namespace Cuttr.App;
 
-public sealed record RecipeTarget(string Id, string Name, string Kind, RecipeMaskData? Mask=null,string? OwnerId=null,string? Role=null,RecipeMaskData? FillMask=null);
+public sealed record RecipeTarget(string Id, string Name, string Kind, RecipeMaskData? Mask=null,string? OwnerId=null,string? Role=null,RecipeMaskData? FillMask=null,List<RecipeMaskData>? JointFills=null);
 public sealed record RecipeMaskData(string Png,int Left,int Top,int SourceWidth,int SourceHeight);
 
 public sealed class RecipeStep
@@ -18,6 +18,7 @@ public sealed class RecipeStep
     public string? RemainderName { get; set; }
     public string? RemainderId { get; set; }
     public RecipeMaskData? RemainderFillMask { get; set; }
+    public List<RecipeMaskData>? RemainderJointFills { get; set; }
     public string? BranchId { get; set; }
     public string? SourceEffectId { get; set; }
     public string? ReconstructionEffectId { get; set; }
@@ -31,6 +32,13 @@ public sealed class RecipeStep
     public bool SplitRemainder { get; set; }
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)]
     public bool FirstOnTop { get; set; }
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)]
+    public int AlphaMagnetPx { get; set; }
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)]
+    public double OutlineExpansionPx { get; set; }
+    public int? JointBlurPx { get; set; }
+    public int? JointScalePercent { get; set; }
+    public FillerSettings? FillDefaults { get; set; }
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)]
     public bool HairCut { get; set; }
     public LayerEffect? Effect { get; set; }
@@ -169,6 +177,8 @@ internal sealed record LayerRecipe(string Format, int Version, List<RecipeStep> 
                     "islandAreaPercent" or "minLoopArea"=>((RecipeStep)obj).Operation is "divide" or "divideModel",
                     "splitRemainder"=>((RecipeStep)obj).Operation is "divide" or "divideModel" or "eyeDivision",
                     "hairCut" or "firstOnTop"=>value is true,
+                    "outlineExpansionPx"=>value is double expansion && expansion>0,
+                    "alphaMagnetPx"=>value is int radius && radius>0,
                     "index"=>((RecipeStep)obj).Effect!=null, "useEffectMask"=>((RecipeStep)obj).Operation=="extract",
                     "recovered"=>value is true, _=>value!=null
                 };

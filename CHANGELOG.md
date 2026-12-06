@@ -1,5 +1,81 @@
 # Change log
 
+## 0.0.4.0 (2026-12-06)
+
+- Release the current Cuttr editor, extraction, and public publishing changes.
+
+## 0.0.3.81 (2026-12-06)
+
+- Add a Windows publisher for versioned Cuttr source releases on the public MokoshLab Software GitHub repository.
+
+## 0.0.3.80 (2026-12-06)
+
+- Apply the alpha magnet to imported multi-part cuts while preserving pixels explicitly assigned to sibling parts.
+
+## 0.0.3.79 (2026-12-06)
+
+- Snap registered cut masks to aligned source alpha Bézier anchors and spans within 15 native pixels.
+
+## 0.0.3.78 (2026-12-06)
+
+- Clarify that agents may use SAM 3 only for temporary broad location previews and must generate cut masks from native artwork.
+
+## 0.0.3.77 (2026-12-06)
+
+- Render blurred Fill shapes at 90 percent of their editable size and default joint cushions to 10 px of alpha blur.
+
+## 0.0.3.76 (2026-12-06)
+
+- Continue local strand highlights and shading across each hair cushion from its owning strand.
+
+## 0.0.3.75 (2026-12-06)
+
+- Reduce dense hair Fill shape anchors while preserving strand tips, holes and pixel ownership.
+
+## 0.0.3.74 (2026-12-06)
+
+- Stream large project manifests into the editor when opening detailed character rigs.
+
+## 0.0.3.73 (2026-12-06)
+
+- Cut original brow strokes out of the hairless head and retained face before filling skin, so reconstructed brows can move independently.
+
+## 0.0.3.72 (2026-12-06)
+
+- Ask whether to cut the head in detail before full-body extraction and preserve one intact Head when declined.
+
+## 0.0.3.71 (2026-12-06)
+
+- Give both sides of articulated hair cuts editable cushions, add per-shape alpha edge blur, and guide fork review across every lock and the retained base.
+
+## 0.0.3.70 (2026-12-06)
+
+- Add detailed mouth extraction for visible lips, tooth rows, gums, tongue and interior, and expose hair strand fork review in the Layer menu.
+
+## 0.0.3.69 (2026-12-06)
+
+- Open multiple projects and Photoshop documents in tabs, preserve edits and undo per tab, and open external project requests in the running editor.
+
+## 0.0.3.68 (2026-12-06)
+
+- Open the interactive Command wiki directly from Help and search updated guides for source artwork, layer order, grips and joint inspection.
+
+## 0.0.3.67 (2026-12-06)
+
+- Require a native editable Fill shape for every held item and check its concealed surface with the holder hidden.
+
+## 0.0.3.66 (2026-12-06)
+
+- Assess held and carried items during limb planning and give each prop its own editable cut in the body split list.
+
+## 0.0.3.65 (2026-12-06)
+
+- Keep generated scalp artwork hidden as the brow source. Export hidden reconstructions with their rendered effects, paint and Cuttr alpha.
+
+## 0.0.3.64 (2026-12-06)
+
+- Rig a full illustration from its raw artwork with scalp and brow reconstruction, eyelids, paired joint cushions and optional digit cuts. PSD exports include hidden reconstruction images.
+
 ## 0.0.3.63 (2026-12-05)
 
 - Preserve the source depth when splitting and reorder pieces across branches from the Stack view.

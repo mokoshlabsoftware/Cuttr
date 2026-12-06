@@ -12,15 +12,7 @@ namespace Cuttr.App;
 public partial class MainWindow
 {
     private FrameworkElement? windowDragBar;
-    private bool closeConfirmationPending;
-    private IntPtr windowHandle;
-    private bool windowBoundsCheckPending;
     private Button minimizeWindowButton = null!, maximizeWindowButton = null!, closeWindowButton = null!;
-    private const int WmNcHitTest=0x0084;
-    private const int WmDisplayChange=0x007e;
-    private const int WmDpiChanged=0x02e0;
-    private const int HtCaption=2;
-
     private FrameworkElement BuildWindowControls()
     {
         var controls = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
@@ -33,30 +25,70 @@ public partial class MainWindow
             controls.Children.Add(button);
             return button;
         }
-        minimizeWindowButton = CaptionButton(L.Get("EomCZQ"), "\uE921", () => SystemCommands.MinimizeWindow(this));
+        minimizeWindowButton = CaptionButton(L.Get("EomCZQ"), "\uE921", () => SystemCommands.MinimizeWindow(Shell));
         maximizeWindowButton = CaptionButton(L.Get("BLFFml"), "\uE922", () =>
         {
-            if (WindowState == WindowState.Maximized) SystemCommands.RestoreWindow(this);
-            else SystemCommands.MaximizeWindow(this);
+            if (Shell.WindowState == WindowState.Maximized) SystemCommands.RestoreWindow(Shell);
+            else SystemCommands.MaximizeWindow(Shell);
         });
-        closeWindowButton = CaptionButton(L.Get("CRLi3E"), "\uE8BB", () => SystemCommands.CloseWindow(this));
-        StateChanged += (_, _) =>
-        {
-            UpdateWindowControls();
-            if(WindowState==WindowState.Normal)ScheduleWindowBoundsCheck();
-        };
+        closeWindowButton = CaptionButton(L.Get("CRLi3E"), "\uE8BB", () => SystemCommands.CloseWindow(Shell));
         UpdateWindowControls();
         return controls;
     }
 
-    private void UpdateWindowControls()
+    internal void UpdateWindowControls()
     {
-        bool maximized = WindowState == WindowState.Maximized;
+        bool maximized = Shell.WindowState == WindowState.Maximized;
         ((Controls.SheetIcon)maximizeWindowButton.Content).Kind=maximized?"restore":"maximize";
         var name = maximized ? L.Get("DHxXJA") : L.Get("BLFFml");
         L.Set(maximizeWindowButton, "ToolTip", name);
         Identify(maximizeWindowButton, name);
     }
+
+    internal bool IsWindowCaptionPoint(Point point)
+    {
+        if(windowDragBar==null)return false;
+        if(Shell.WindowState!=WindowState.Maximized && (point.X<6 || point.Y<6 || point.X>=ActualWidth-6))return false;
+        var origin=windowDragBar.TranslatePoint(new Point(),this);
+        if(!new Rect(origin,windowDragBar.RenderSize).Contains(point))return false;
+        return IsWindowCaptionTarget(VisualTreeHelper.HitTest(this,point)?.VisualHit);
+    }
+
+    internal static bool IsWindowCaptionTarget(DependencyObject? target)
+    {
+        while(target!=null)
+        {
+            if(target is ButtonBase or TextBoxBase or PasswordBox or Selector or RangeBase or Thumb or MenuItem or Hyperlink)return false;
+            target=target is Visual or Visual3D?VisualTreeHelper.GetParent(target):target is ContentElement content?ContentOperations.GetParent(content):LogicalTreeHelper.GetParent(target);
+        }
+        return true;
+    }
+
+    internal void LeaveDocument()
+    {
+        graph.CancelGesture();
+        regionAcquisitionPopup.IsOpen=false;
+        exportSettingsPopup.IsOpen=false;
+        bezierCurveSettingsPopup.IsOpen=false;
+    }
+
+    internal void ReleaseDocument()
+    {
+        recipeWindow?.Close();
+        samWindow?.Close();
+        saveSummary?.Close();
+        Closed?.Invoke(this,EventArgs.Empty);
+    }
+}
+
+internal partial class EditorWindow
+{
+    private IntPtr windowHandle;
+    private bool windowBoundsCheckPending;
+    internal const int WmNcHitTest=0x0084;
+    internal const int WmDisplayChange=0x007e;
+    internal const int WmDpiChanged=0x02e0;
+    internal const int HtCaption=2;
 
     private void InitializeWindowDragging()
     {
@@ -81,15 +113,15 @@ public partial class MainWindow
     }
 
     [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
-    private struct NativeRect { public int Left,Top,Right,Bottom; }
+    internal struct NativeRect { public int Left,Top,Right,Bottom; }
     [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
-    private struct MonitorInfo { public int Size;public NativeRect Monitor,Work;public uint Flags; }
+    internal struct MonitorInfo { public int Size;public NativeRect Monitor,Work;public uint Flags; }
     [System.Runtime.InteropServices.DllImport("user32.dll")]
-    private static extern IntPtr MonitorFromWindow(IntPtr hwnd,uint flags);
+    internal static extern IntPtr MonitorFromWindow(IntPtr hwnd,uint flags);
     [System.Runtime.InteropServices.DllImport("user32.dll",CharSet=System.Runtime.InteropServices.CharSet.Auto)]
-    private static extern bool GetMonitorInfo(IntPtr monitor,ref MonitorInfo info);
+    internal static extern bool GetMonitorInfo(IntPtr monitor,ref MonitorInfo info);
     [System.Runtime.InteropServices.DllImport("user32.dll")]
-    private static extern bool GetWindowRect(IntPtr hwnd,out NativeRect rect);
+    internal static extern bool GetWindowRect(IntPtr hwnd,out NativeRect rect);
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     private static extern bool SetWindowPos(IntPtr hwnd,IntPtr insertAfter,int x,int y,int width,int height,uint flags);
 
@@ -107,7 +139,7 @@ public partial class MainWindow
         SetWindowPos(hwnd,IntPtr.Zero,fitted.Left,fitted.Top,fitted.Right-fitted.Left,fitted.Bottom-fitted.Top,0x0014); // NOACTIVATE | NOZORDER
     }
 
-    private void FitInitialWindowSize(double width,double height)
+    internal void FitInitialWindowSize(double width,double height)
     {
         // A 920-DIP default extends below a 1080p screen at 125% scaling,
         // hiding progress and Cancel. Allow smaller work areas as well.
@@ -115,7 +147,7 @@ public partial class MainWindow
         Width=Math.Min(Width,width);Height=Math.Min(Height,height);
     }
 
-    private static NativeRect FitWindowBoundsToWorkArea(NativeRect window,NativeRect work)
+    internal static NativeRect FitWindowBoundsToWorkArea(NativeRect window,NativeRect work)
     {
         var workWidth=Math.Max(1,work.Right-work.Left);
         var workHeight=Math.Max(1,work.Bottom-work.Top);
@@ -140,51 +172,13 @@ public partial class MainWindow
     private IntPtr WindowMessageHook(IntPtr hwnd,int message,IntPtr wParam,IntPtr lParam,ref bool handled)
     {
         if(message is WmDisplayChange or WmDpiChanged)ScheduleWindowBoundsCheck();
-        if(message!=WmNcHitTest || !IsLoaded || windowDragBar==null)return IntPtr.Zero;
+        if(message!=WmNcHitTest || !IsLoaded)return IntPtr.Zero;
         long coordinates=lParam.ToInt64();
         var screen=new Point(unchecked((short)(coordinates & 0xffff)),unchecked((short)((coordinates>>16)&0xffff)));
         var local=PointFromScreen(screen);
-        if(!IsWindowCaptionPoint(local))return IntPtr.Zero;
+        if(Active?.IsWindowCaptionPoint(local)!=true)return IntPtr.Zero;
         handled=true;
         return new IntPtr(HtCaption);
     }
 
-    internal bool IsWindowCaptionPoint(Point point)
-    {
-        if(windowDragBar==null)return false;
-        if(WindowState!=WindowState.Maximized && (point.X<6 || point.Y<6 || point.X>=ActualWidth-6))return false;
-        var origin=windowDragBar.TranslatePoint(new Point(),this);
-        if(!new Rect(origin,windowDragBar.RenderSize).Contains(point))return false;
-        return IsWindowCaptionTarget(VisualTreeHelper.HitTest(this,point)?.VisualHit);
-    }
-
-    internal static bool IsWindowCaptionTarget(DependencyObject? target)
-    {
-        while(target!=null)
-        {
-            if(target is ButtonBase or TextBoxBase or PasswordBox or Selector or RangeBase or Thumb or MenuItem or Hyperlink)return false;
-            target=target is Visual or Visual3D?VisualTreeHelper.GetParent(target):target is ContentElement content?ContentOperations.GetParent(content):LogicalTreeHelper.GetParent(target);
-        }
-        return true;
-    }
-
-    private void OnClosing(object? sender,System.ComponentModel.CancelEventArgs e)
-    {
-        if(closingApproved)return;
-        if(busy){e.Cancel=true;L.Set(status, "Text", L.Get("BBOL6X"));return;}
-        if(!dirty)return;
-        e.Cancel=true;
-        if(closeConfirmationPending)return;
-        closeConfirmationPending=true;
-        // Closing must finish before showing a save prompt and attempting a
-        // second Close. CanReplace can complete synchronously after "Don't save".
-        Dispatcher.BeginInvoke(new Action(async ()=>
-        {
-            try
-            {
-                if(await CanReplace()){closingApproved=true;Close();}
-            }
-            finally {closeConfirmationPending=false;}
-        }));
-    }
 }

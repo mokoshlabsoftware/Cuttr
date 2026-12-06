@@ -81,13 +81,55 @@ public partial class MainWindow
         if(fillerPage.IsEnabled)
         {
             var filler=new StackPanel();
-            if(selected.FillerOutline is {} fill)AddPushPullControl(filler,selected,fill);
+            if(selected.FillerOutline is {} fill)
+            {
+                AddPushPullControl(filler,selected,fill);
+                AddFillBlurControl(filler,selected,fill);
+            }
             if(supportsFiller)AddProceduralFillerInspector(filler,selected);
             ((ScrollViewer)fillerPage.Content).Content=filler;
         }
         if(shape!=null)((ScrollViewer)debugPage.Content).Content=BuildAnchorReport(shape);
         RefreshCommonArea();
         if(layerPages.SelectedContent is not ScrollViewer { Content:not null })layerPages.SelectedItem=familyPage;
+    }
+
+    private void AddFillBlurControl(Panel panel,SourceLayer layer,BezierRegion fill)
+    {
+        var groups=fill.Contours.GroupBy(c=>c.FillGroup).OrderBy(g=>g.Key).ToList();
+        if(groups.Count==0)return;
+        var heading=new DockPanel { Margin=new(0,8,0,0) };
+        var help=HelpIcon(L.Get("FaBHlp"));
+        DockPanel.SetDock(help,Dock.Right);heading.Children.Add(help);
+        heading.Children.Add(Text(L.Get("FaBlur"),13));panel.Children.Add(heading);
+        var choice=new ComboBox();
+        foreach(var group in groups)choice.Items.Add(L.Format("FaBGrp",group.Key+1));
+        Identify(choice,L.Get("AdFill"));panel.Children.Add(choice);
+        var slider=new Slider { Minimum=0,Maximum=128,TickFrequency=1,IsSnapToTickEnabled=true };
+        Identify(slider,L.Get("FaBlur"));panel.Children.Add(slider);
+        var line=new DockPanel();
+        var value=Text("",13);DockPanel.SetDock(value,Dock.Right);line.Children.Add(value);
+        var apply=Button(L.Get("PpAppl"),async ()=>
+        {
+            if(busy || document?.Layers.Contains(layer)!=true || choice.SelectedIndex<0)return;
+            var group=groups[choice.SelectedIndex];
+            foreach(var c in group)c.AlphaBoxBlur=(int)slider.Value;
+            MarkEdited(false);
+            await UpdateCurveCut(layer);
+        });
+        line.Children.Add(apply);panel.Children.Add(line);
+        void Refresh()
+        {
+            value.Text=$"{(int)slider.Value} px";
+            apply.IsEnabled=!busy && choice.SelectedIndex>=0 && groups[choice.SelectedIndex].First().AlphaBoxBlur!=(int)slider.Value;
+        }
+        slider.ValueChanged+=(_,_)=>Refresh();
+        choice.SelectionChanged+=(_,_)=>{
+            if(choice.SelectedIndex>=0)slider.Value=groups[choice.SelectedIndex].First().AlphaBoxBlur;
+            Refresh();
+        };
+        var selected=groups.FindIndex(g=>g.Any(c=>c.Vertices.Any(v=>imageCanvas.SelectedVertices.Contains(v))));
+        choice.SelectedIndex=Math.Max(0,selected);
     }
 
     private void AddPushPullControl(Panel panel, SourceLayer layer, BezierRegion shape)

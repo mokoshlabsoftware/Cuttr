@@ -10,7 +10,7 @@ public partial class MainWindow
     private async Task ChooseModelDivision(SourceLayer? source)
     {
         if(source==null || source.IsLatent || !CanDivide(source))return;
-        var dialog=new Window {Owner=this,Width=610,Height=455,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+        var dialog=new Window {Owner=Shell,Width=610,Height=455,WindowStartupLocation=WindowStartupLocation.CenterOwner};
         LicenseWindowParts.ApplyTheme(dialog);
         L.Set(dialog,"Title",L.Get("MpCmd1"));
         var root=new DockPanel {Margin=new(12)};
@@ -96,7 +96,9 @@ public partial class MainWindow
         var current=document!;
         await RunBusy(L.Get("MpCmd1"),async token=>{
             var result=await worker.Send<DivisionResult>("divide_model",current,token:token,options:new{
-                layerId=source.Id,masks,remainderName=remainder.Text.Trim(),
+                layerId=source.Id,masks,remainderName=remainder.Text.Trim(),alphaMagnetPx=rows.All(row=>row.RegionId==null)?CommonSettings.Current.AlphaMagnetPx:0,
+                CommonSettings.Current.OutlineExpansionPx,CommonSettings.Current.FillDefaults,
+                CommonSettings.Current.JointBlurPx,CommonSettings.Current.JointScalePercent,
                 remainderFill=restFill.Tag is string p?new {path=p}:null,
                 islandAreaPercent=Preferences.Current.IslandAreaPercent,minLoopArea=Preferences.Current.MinimumLoopArea});
             token.ThrowIfCancellationRequested();

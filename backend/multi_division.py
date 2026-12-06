@@ -6,9 +6,11 @@ import numpy as np
 from PIL import Image
 from scipy.ndimage import distance_transform_edt
 
+from joint_cushions import DEFAULT_ALPHA_BLUR, append_fill_group, strand_joints
 from divide_topology import DivideFitter, bridge_seam_fringes, trace_owner
 from layer_recipe import ensure_recipe, pack_mask, registered_mask, target
 from outline_artifacts import clean_divide_outline
+from region_expand import outline_region, validate_radius
 from regions import rasterize_coverage, trace_region
 from separation import carve_islands, combine_carve_islands, name_carve_islands
 
@@ -45,8 +47,9 @@ def partition_fill(source, elements, registered):
             for index in range(1,len(elements)+1)]
 
 
-def divide_model(engine, doc, layer_id, masks, remainder_name, *, remainder_fill=None,
-                 island_area_percent=0, min_loop_area=1, hair_cut=False, split_remainder=True):
+def divide_model(engine, doc, layer_id, masks, remainder_name, *, remainder_fill=None, remainder_joint_fills=None,
+                 island_area_percent=0, min_loop_area=1, hair_cut=False, split_remainder=True, alpha_magnet_px=0,
+                 outline_expansion_px=0, joint_blur_px=DEFAULT_ALPHA_BLUR, joint_scale_percent=90, fill_settings=None):
     """First mask owns shared visible pixels. Fill extensions never claim cut ownership."""
     work = copy.deepcopy(doc)
     source = engine.workspace_split_target(work,layer_id)
@@ -57,14 +60,39 @@ def divide_model(engine, doc, layer_id, masks, remainder_name, *, remainder_fill
     names = [s['name'].strip() for s in masks]+[remainder_name.strip()]
     if not all(names) or len({n.casefold() for n in names})!=len(names):
         raise ValueError('Give every part and the remainder a distinct name.')
+    if hair_cut:
+        masks=[dict(m) for m in masks]
+        for part in masks:
+            if not part.get('jointFills'):
+                selection,_=read_mask(engine,work,source,part)
+                hint=part.get('jointHint')
+                part['jointFills']=strand_joints(engine,work,source,selection,hint)
+        if not remainder_joint_fills:
+            remainder_joint_fills=[joint for m in masks for joint in m['jointFills']]
     steps = ensure_recipe(work)
     with Image.open(engine.path(source['image'])) as opened:
         image = opened.convert('RGBA')
     remaining = np.asarray(image.getchannel('A'))>0
+    validate_radius(outline_expansion_px)
+    if type(alpha_magnet_px) is not int or not 0<=alpha_magnet_px<=64:
+        raise ValueError('Alpha magnet distance must be 0 to 64 source pixels.')
+    magnet = None
+    if alpha_magnet_px and (source.get('layerOutline') or {}).get('contours'):
+        from alpha_magnet import AlphaMagnet
+        magnet=AlphaMagnet(source['layerOutline'],alpha_magnet_px)
+    if magnet or outline_expansion_px:
+        support=remaining.copy()
+        # A magnetic extension never steals paint explicitly assigned to another named part.
+        reserved=np.zeros_like(support)
+        for item in masks:
+            selection,_=read_mask(engine,work,source,item)
+            reserved |= np.asarray(selection)>=128
+        magnet_box=Image.fromarray(reserved).getbbox()
     labels = np.zeros(remaining.shape,dtype=np.int32)
     pieces, boxes, outputs, hidden_masks = [], [], [], []
     remainder_count = 0
     packed_remainder_fill = None
+    packed_remainder_joints = []
     for i,name in enumerate(names):
         hidden = None
         remainder = i==len(masks)
@@ -80,6 +108,10 @@ def divide_model(engine, doc, layer_id, masks, remainder_name, *, remainder_fill
         else:
             mask, evidence = read_mask(engine,work,source,masks[i])
             footprint = np.asarray(mask)>=128
+            if magnet or outline_expansion_px:
+                expanded = magnet.expand(mask,support,engine.curve_options(work)['tolerance']) if magnet else mask
+                growth = outline_region(np.asarray(expanded)>=128, outline_expansion_px)
+                footprint |= growth & ~reserved
             owned = remaining & footprint
             # Earlier parts keep these pixels. The later part still needs its full
             # registered shape when isolated or moved away from its occluder.
@@ -96,6 +128,27 @@ def divide_model(engine, doc, layer_id, masks, remainder_name, *, remainder_fill
             remainder_count = len(islands)
         elements = name_carve_islands(islands,name) if remainder and split_remainder else [(name,combine_carve_islands(islands))]
         fills = [None] * len(elements)
+        joint_fills = [[] for _ in elements]
+        for joint in ((remainder_joint_fills or []) if remainder else masks[i].get('jointFills') or []):
+            _, evidence_tile = read_mask(engine,work,source,joint)
+            packed_joint = pack_mask(source,*evidence_tile)
+            if not packed_joint:
+                raise ValueError(f'Empty joint cushion on {name}.')
+            if remainder:
+                packed_remainder_joints.append(packed_joint)
+            index = 0
+            if len(elements)>1:
+                # One physical socket belongs to the nearest retained surface.
+                # Splitting its ellipse between islands introduces a second moving seam.
+                shares = partition_fill(source,elements,evidence_tile)
+                def area(share):
+                    if not share:
+                        return 0
+                    path,_ = registered_mask(engine,source,share)
+                    with Image.open(path) as opened:
+                        return sum(opened.histogram()[128:])
+                index = max(range(len(shares)),key=lambda i:area(shares[i]))
+            joint_fills[index].append(packed_joint)
         if extension:
             _, registered = read_mask(engine,work,source,extension)
             packed = pack_mask(source,*registered)
@@ -118,6 +171,8 @@ def divide_model(engine, doc, layer_id, masks, remainder_name, *, remainder_fill
                 output['role'] = 'remainder:' + str(element_index)
             if fills[element_index]:
                 output['fillMask'] = fills[element_index]
+            if joint_fills[element_index]:
+                output['jointFills'] = joint_fills[element_index]
             hidden_masks.append(pack_mask(source,hidden,(0,0)) if hidden is not None else None)
             boxes.append(box)
             pieces.append(part)
@@ -131,6 +186,8 @@ def divide_model(engine, doc, layer_id, masks, remainder_name, *, remainder_fill
         outline = piece['layerOutline']
         piece['divideTrace'] = dict(tolerance=tolerance,rings=rings)
         outline['contours'] = fitter.contours(rings,(piece['left'],piece['top']),tolerance)
+        if magnet and magnet_box:
+            magnet.fit_piece(piece,source,support,magnet_box)
         clean_divide_outline(outline,min_loop_area,island_area_percent,protect_seams=True)
         piece['vectorOwnershipReference'] = copy.deepcopy(outline)
     fitter.validate_pairs()
@@ -167,6 +224,14 @@ def divide_model(engine, doc, layer_id, masks, remainder_name, *, remainder_fill
             part['fillerSettings'] = dict(sampleInterior=True,samplingRadius=25,donorInset=9,distanceBlur=40,crossBlur=25)
         else:
             engine.initialize_remainder_fill(part,work)
+        if fill_settings is not None:
+            part['fillerSettings'] = dict(fill_settings)
+        if output.get('jointFills'):
+            for joint in output['jointFills']:
+                path,bounds=registered_mask(engine,source,joint)
+                with Image.open(path) as opened:
+                    append_fill_group(engine,work,part,opened.convert('L'),bounds,joint_blur_px,
+                                      strand=hair_cut,scale_percent=joint_scale_percent)
         engine.grow_workspace_frame(work,part)
         engine.render_workspace_piece(work,part)
     step = dict(operation='divideModel',target=target(source),outputs=outputs,branchId=branch['id'],
@@ -179,6 +244,16 @@ def divide_model(engine, doc, layer_id, masks, remainder_name, *, remainder_fill
     if hair_cut:
         pieces[0]['hairMotion'] = 'movable'
         step['hairCut'] = True
+    if alpha_magnet_px:
+        step['alphaMagnetPx'] = alpha_magnet_px
+    if outline_expansion_px:
+        step['outlineExpansionPx'] = outline_expansion_px
+    if fill_settings is not None:
+        step['fillDefaults'] = dict(fill_settings)
+    if packed_remainder_joints or any(output.get('jointFills') for output in outputs):
+        step.update(jointBlurPx=joint_blur_px,jointScalePercent=joint_scale_percent)
+    if packed_remainder_joints:
+        step['remainderJointFills'] = packed_remainder_joints
     steps.append(step)
     engine.validate(work)
     doc.update(work)

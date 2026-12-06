@@ -4,6 +4,7 @@ import json
 
 import numpy as np
 from scipy.ndimage import distance_transform_edt
+from extraction_settings import cut_options
 from PIL import Image, ImageChops
 
 
@@ -100,16 +101,13 @@ def extract(engine, doc, layer_id, action, save_png, *, movable_count=None, fixe
         generation = state['generation'] + 1
         mask, _ = engine.read_workspace_mask(doc,layer,mask_path,'Strand','auto',bounds,trace=False)
         mask = ImageChops.multiply(mask,image.getchannel('A').point(lambda a: 255 if a else 0))
-        counts = []
-        strand, *elements = engine.divide_workspace_layer(doc, layer_id, strand_name(generation),
-            f'hair-generation-{generation}', filename=engine.path(engine.png(mask,'masks')), space='layer',
-            island_area_percent=island_area_percent, min_loop_area=min_loop_area, island_counts=counts,
-            first_on_top=True)
-        remainder = max(elements,key=lambda p: sum(pixels(engine,p).getchannel('A').histogram()[1:]))
-        engine.render_workspace_piece(doc,strand)
-        engine.render_workspace_piece(doc,remainder)
-        strand['hairMotion'] = 'movable'
-        state = dict(state, phase='fill', generation=generation, strandId=strand['id'], remainderIslands=counts[1],
+        from multi_division import divide_model
+        cut=dict(name=strand_name(generation),path=engine.path(engine.png(mask,'masks')),bounds=frame(layer))
+        pieces,islands=divide_model(engine,doc,layer_id,[cut],f'hair-generation-{generation}',
+            island_area_percent=island_area_percent,min_loop_area=min_loop_area,hair_cut=True,**cut_options(multi=True))
+        strand,*elements=pieces
+        remainder=max(elements,key=lambda p: sum(pixels(engine,p).getchannel('A').histogram()[1:]))
+        state = dict(state, phase='fill', generation=generation, strandId=strand['id'], remainderIslands=islands,
                      remainderIds=[p['id'] for p in elements])
         layer = remainder
         layer['hairStrandState'] = state
@@ -140,8 +138,11 @@ def extract(engine, doc, layer_id, action, save_png, *, movable_count=None, fixe
             for index,piece in enumerate(owners,1):
                 tile = gap if nearest is None else Image.fromarray((nearest==index)&(np.asarray(gap)>0)).convert('L')
                 if tile.getbbox():
-                    engine.set_workspace_filler(doc,piece['id'],engine.path(engine.png(tile,'masks')),
-                                                frame(parent),full_silhouette=False,curve_tolerance=.5)
+                    from joint_cushions import append_fill_group
+                    from extraction_settings import common_settings
+                    defaults=common_settings()
+                    append_fill_group(engine,doc,piece,tile,frame(parent),defaults['jointBlurPx'],strand=True,scale_percent=defaults['jointScalePercent'])
+                    engine.update_workspace_cuts(doc,{piece['id']})
         if state['generation'] == state['movableCount'] + int(state['fixedBase']) - 1:
             finish(layer,state)
         else:
@@ -153,10 +154,13 @@ def extract(engine, doc, layer_id, action, save_png, *, movable_count=None, fixe
         guide = fill_guide(engine, doc, layer, image) if phase == 'fill' else None
     result = dict(phase=phase, layer_id=layer['id'], bounds=frame(layer),
                   registration=registration(layer,image,phase,guide), snapshot=save_png(image,'hair-current-'))
-    result['substrand_policy'] = ('For subdivisions, retain a visible root-to-tip trunk. Cut small side strands '
-        'across their bases at visible forks. Keep unforked hair and highlights intact. Extend the trunk’s '
-        'editable Fill shape with an elliptical cushion spanning the fork cut, using nearby hair pixels. '
-        'Inspect the trunk with the branch hidden and check coverage through the intended swing.')
+    result['substrand_policy'] = (
+        'After the major cuts, isolate every movable lock and the retained base at native resolution. '
+        'Trace each visible tip back to its fork. Include the fringe, face-framing and behind-ear locks. '
+        'Keep one continuous root-to-primary-tip trunk. Cut each visibly diverging side branch across its base. '
+        'Give the stem and the detached strand separate editable Fill shape cushions centered on that same cut, '
+        'with local hair colors and alpha-only edge blur. Isolate both owners, then check rest and swing. '
+        'Record the output IDs and names for each fork, or an explicit no-visible-fork finding for that lock.')
     if state:
         result.update(movable_count=state['movableCount'],generation=state['generation'],fixed_base=state['fixedBase'])
         if state.get('strandId'):
@@ -166,8 +170,9 @@ def extract(engine, doc, layer_id, action, save_png, *, movable_count=None, fixe
         result['instruction'] = ('Use this isolated layer for a disposable infographic. Count independently movable '
             'major locks; combine stationary hair into one fixed base. Discard all locations. Start with only the counts.')
     elif phase == 'select':
-        result['instruction'] = ('Inspect this current snapshot. Locate the closest independently movable whole lock '
-            'with SAM, inspect and refine its native mask, and submit select. Keep its split tips together.')
+        result['instruction'] = ('Inspect the original native crop to identify the frontmost movable lock. '
+            'Generate its mask with image generation, register it against the artwork, and submit select. '
+            'Keep its split tips together. Use SAM 3 only for a temporary broad hair location preview.')
     elif phase == 'fill':
         fill_bounds, overlay = guide
         result.update(fill_guide=save_png(overlay,'hair-gap-'),fill_bounds=fill_bounds,
@@ -176,5 +181,8 @@ def extract(engine, doc, layer_id, action, save_png, *, movable_count=None, fixe
     elif phase == 'history':
         result['instruction'] = 'This snapshot shows a previous generation with its saved fill shape.'
     else:
-        result.update(motion=layer['hairMotion'],instruction='Extraction complete.')
+        result.update(motion=layer['hairMotion'],
+            instruction='The major-lock loop is complete. Review every isolated lock and fixed base now. '
+                        'For each forked layer run full_hair_extraction with locks=[], the appropriate final_fixed '
+                        'and registered final_forks masks. Finish after verifying the named branch and stem layers.')
     return result

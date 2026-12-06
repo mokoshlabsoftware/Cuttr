@@ -20,7 +20,7 @@ internal sealed class PreferencesWindow : Window
     private readonly TextBox islandPercentField;
     private readonly TextBox loopAreaField = new();
     private readonly TextBox fillColor=new(), fillOutline=new(), fillFeather=new();
-    private readonly CheckBox separatePatches=new(), effectMiniValues=new();
+    private readonly CheckBox effectMiniValues=new();
     private bool updating, discardChanges;
     internal PreferencesWindow()
     {
@@ -118,7 +118,6 @@ internal sealed class PreferencesWindow : Window
         }
         foreach (var field in new[]{fillColor,fillOutline,fillFeather})
             field.TextChanged+=(_,_)=>ValidateAndApply();
-        separatePatches.IsChecked=Preferences.Current.SeparateReconstructions;
         // Workspace output composites each attachment into its PSD owner.
         tabs.SelectedIndex = 1;
         Closing += (_, e) => { if (!discardChanges && !Save()) e.Cancel = true; };
@@ -189,7 +188,6 @@ internal sealed class PreferencesWindow : Window
             Preferences.Current.ReconstructionOutline=int.Parse(fillOutline.Text);
             Preferences.Current.ReconstructionFeather=int.Parse(fillFeather.Text);
             Preferences.Current.ShowEffectMiniValues=effectMiniValues.IsChecked==true;
-            Preferences.Current.SeparateReconstructions=separatePatches.IsChecked==true;
             Preferences.Save(); return true; }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         { L.Set(message, "Text", L.Concat(L.Get("A5qmAp"),error.Message)); return false; }

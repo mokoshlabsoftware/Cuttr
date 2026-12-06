@@ -154,7 +154,7 @@ def smooth_loop(points, tolerance, contacts=(), *, closed=True):
 def checked_synthesis(points, tolerance, contacts):
     """Retry a tighter fit if rasterization breaks a narrow neck or closes a hole."""
     from regions import rasterize_coverage
-    from scipy.ndimage import label
+    from scipy.ndimage import binary_dilation, find_objects, label
     raw = np.asarray(points)
     origin = raw.min(axis=0)-2
     local = raw-origin
@@ -180,6 +180,21 @@ def checked_synthesis(points, tolerance, contacts):
             return np.count_nonzero(np.bincount(ids.ravel())[1:] >= minimum_area)
         return count(mask,np.ones((3,3))), count(~mask,None)
     expected = topology(exact)
+    def compact_world_curves(curves):
+        if len(curves) >= 128:
+            from outline_simplify import reduce_dense_contour
+            vertices = [dict(x=p[0], y=p[1], outX=c[0], outY=c[1],
+                             inX=curves[i-1][2][0], inY=curves[i-1][2][1], edgeKind='alpha')
+                        for i,(p,c,_,_) in enumerate(curves)]
+            reduced = reduce_dense_contour(dict(vertices=vertices), (int(width), int(height)), tolerance)
+            footprint = np.asarray(rasterize_coverage(dict(contours=[reduced]), (int(width),int(height)))) >= 128
+            if topology(footprint) != expected or (footprint & exact).sum() < .94*(footprint | exact).sum():
+                return [tuple(control+origin for control in curve) for curve in curves]
+            vs = reduced['vertices']
+            curves = [(np.array([a['x'],a['y']]), np.array([a['outX'],a['outY']]),
+                       np.array([b['inX'],b['inY']]), np.array([b['x'],b['y']]))
+                      for a,b in zip(vs,vs[1:]+vs[:1])]
+        return [tuple(control+origin for control in curve) for curve in curves]
     if not contacts:
         # A uniformly thin diagonal often has hundreds of pixel stair steps.
         # Try a four-sided strip in its own coordinate system before fitting
@@ -207,7 +222,7 @@ def checked_synthesis(points, tolerance, contacts):
                     ends += origin
                     return [(a,a+(b-a)/3,b-(b-a)/3,b) for a,b in zip(ends,np.roll(ends,-1,axis=0))]
     protected = set(contacts)
-    for factor in (1., 1., .4, .15):
+    for factor in (1., 1., 1., .4, .15):
         curves = smooth_loop(local,tolerance*factor,protected)
         vertices = []
         for i,(p,c,_,_) in enumerate(curves):
@@ -215,11 +230,23 @@ def checked_synthesis(points, tolerance, contacts):
             vertices.append(dict(x=p[0],y=p[1],outX=c[0],outY=c[1],inX=incoming[0],inY=incoming[1]))
         fit = np.asarray(rasterize_coverage(dict(contours=[dict(vertices=vertices)]),(int(width),int(height)))) >= 128
         if topology(fit)==expected and (fit & exact).sum() >= .94*(fit | exact).sum():
-            return [tuple(control+origin for control in curve) for curve in curves]
+            return compact_world_curves(curves)
         # Pin source samples only around detached islands or sealed pockets.
         # Ordinary subpixel discrepancies along a long edge do not need repair.
-        from scipy.ndimage import binary_dilation
         repair = np.zeros_like(exact)
+        # A fit can join two existing surfaces or cut a narrow passage in
+        # half. Both sides still overlap the source, so testing for vanished
+        # islands alone misses this case. Locate the change on the boundary
+        # and retain the original walk there at the next fitting pass.
+        if topology(fit) != expected:
+            changes, _ = label(exact != fit, structure=np.ones((3,3)))
+            for index, box in enumerate(find_objects(changes), 1):
+                y, x = box
+                area = np.s_[max(0,y.start-2):y.stop+2, max(0,x.start-2):x.stop+2]
+                changed = changes[area] == index
+                before = exact[area]
+                if topology(before) != topology(before ^ changed):
+                    repair[area] |= changed
         for foreground, neighbors in ((True,np.ones((3,3))),(False,None)):
             before = exact if foreground else ~exact
             after = fit if foreground else ~fit
@@ -237,5 +264,5 @@ def checked_synthesis(points, tolerance, contacts):
             protected.update(np.flatnonzero(repair[local[:,1],local[:,0]]))
     # Exact polygon fallback needs anchors only at actual changes of direction.
     direction = end-local
-    bends = raw[np.any(direction != np.roll(direction,1,axis=0),axis=1)]
-    return [(a,a+(b-a)/3,b-(b-a)/3,b) for a,b in zip(bends,np.roll(bends,-1,axis=0))]
+    bends = local[np.any(direction != np.roll(direction,1,axis=0),axis=1)]
+    return compact_world_curves([(a,a+(b-a)/3,b-(b-a)/3,b) for a,b in zip(bends,np.roll(bends,-1,axis=0))])

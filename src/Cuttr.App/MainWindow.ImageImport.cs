@@ -15,7 +15,7 @@ public partial class MainWindow
         if(busy || document?.Layers.Contains(source)!=true)return;
         var picker=new OpenFileDialog{Title=L.Get("SrcRld"),Filter=L.Get("SrcPng")};
         if(projectPath!=null)picker.InitialDirectory=Path.GetDirectoryName(projectPath);
-        if(picker.ShowDialog(this)==true)await ReloadSource(source,picker.FileName);
+        if(picker.ShowDialog(Shell)==true)await ReloadSource(source,picker.FileName);
     }
 
     private Task ReloadSource(SourceLayer source,string path)=>RunBusy(L.Get("SrcRld"),async token=>{
@@ -26,7 +26,7 @@ public partial class MainWindow
             width=frame.PixelWidth;height=frame.PixelHeight;
         }
         bool resize=width!=source.Width || height!=source.Height;
-        if(resize && MessageBox.Show(this,L.Format("SrcFit",width,height,source.Width,source.Height),L.Get("SrcRld"),
+        if(resize && MessageBox.Show(Shell,L.Format("SrcFit",width,height,source.Width,source.Height),L.Get("SrcRld"),
             MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)
             throw new OperationCanceledException();
         var updated=await worker.Send<Document>("reload_source",document,path:path,token:token,
@@ -49,7 +49,7 @@ public partial class MainWindow
     {
         if (busy || e.Data.GetData(DataFormats.FileDrop) is not string[] { Length: > 0 } paths) return;
         e.Handled = true;
-        await OpenPath(paths[0]);
+        await Shell.OpenFiles(paths);
     }
 
     private Task PasteImage(IDataObject? data = null) => OutputWorkspace ? Task.CompletedTask : RunBusy(L.Get("ImgImp"), async token =>

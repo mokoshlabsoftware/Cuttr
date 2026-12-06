@@ -77,7 +77,7 @@ public partial class MainWindow
                     string color=fx.Get("colorHex",fx.Kind is "InnerLight" or "OuterLight"?"#FFFFFFFF":"#FF000000");
                     var swatch=LayerIcon("","Choose effect color",()=>
                     {
-                        if(EffectColorPicker.Pick(this,color) is {} picked)_=ChangeEffects(target,()=>fx.Set("colorHex",picked));
+                        if(EffectColorPicker.Pick(Shell,color) is {} picked)_=ChangeEffects(target,()=>fx.Set("colorHex",picked));
                     });
                     swatch.Content=new Border{Width=12,Height=12,BorderThickness=new(1),BorderBrush=B("TextBrush"),
                         Background=(System.Windows.Media.Brush)new System.Windows.Media.BrushConverter().ConvertFromString(color)!};
@@ -160,7 +160,7 @@ public partial class MainWindow
         var draft=Json.Decode<LayerEffect>(Json.Encode(fx));
         string? asset=target switch {ReconstructionAttachment p=>p.Image, SourceLayer l when l.Kind!="group"=>l.EffectSourceImage??l.Image,
             _=>folderPixels.GetValueOrDefault(FxOwner(target).Id)?.Image};
-        var editor=new LayerEffectWindow(draft,asset==null?null:worker.Asset(asset)){Owner=this};
+        var editor=new LayerEffectWindow(draft,asset==null?null:worker.Asset(asset)){Owner=Shell};
         if(editor.ShowDialog()!=true)return;
         var list=FxOwner(target).Stack;
         _=ChangeEffects(target,()=>{if(add)list.Add(draft);else list[list.IndexOf(fx)]=draft;});

@@ -27,7 +27,7 @@ public partial class MainWindow
     private void LoadPromptList(string id)
     {
         if (busy || document?.PromptLists.Any(p => p.Id == id) != true) return;
-        var picker = new PromptCollectionsWindow([], new PromptCollectionStore(PromptCollectionStore.DefaultDirectory), loadIntoList: true) { Owner = this };
+        var picker = new PromptCollectionsWindow([], new PromptCollectionStore(PromptCollectionStore.DefaultDirectory), loadIntoList: true) { Owner = Shell };
         picker.Insert += presets =>
         {
             if (busy || presets.Count != 1) return;
@@ -46,7 +46,7 @@ public partial class MainWindow
             Title = L.Get("DY3Gq0"), Filter = PromptListFiles.Filter, DefaultExt = ".cuttr-prompts", AddExtension = true,
             FileName = string.Concat(node.Name.Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c))
         };
-        if (picker.ShowDialog(this) != true) return;
+        if (picker.ShowDialog(Shell) != true) return;
         PromptFileAction(() =>
         {
             PromptListFiles.Write(picker.FileName, new() { Name = node.Name, Text = node.Text });
@@ -60,7 +60,7 @@ public partial class MainWindow
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or System.Text.Json.JsonException or NotSupportedException or ArgumentException)
         {
             L.Set(status, "Text", L.Concat(L.Get("DEwfvf"),error.Message));
-            MessageBox.Show(this, error.Message, L.Get("CC4nXc"), MessageBoxButton.OK, MessageBoxImage.Warning);
+            MessageBox.Show(Shell, error.Message, L.Get("CC4nXc"), MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
 }

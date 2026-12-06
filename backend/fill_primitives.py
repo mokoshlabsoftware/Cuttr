@@ -1,6 +1,7 @@
 """Editable cubic primitives in the owning layer's native Fill shape."""
 import math
 import uuid
+from extraction_settings import fill_defaults
 
 
 def primitive(kind, bounds):
@@ -57,6 +58,8 @@ def edit_primitive(engine, doc, layer_id, kind, bounds=None, anchor_id=None):
         if shape is None:
             engine.initialize_remainder_fill(layer, doc)
             shape = layer['fillerOutline']
+        if not layer.get('fillerSettings'):
+            layer['fillerSettings'] = fill_defaults()
         group = max((c.get('fillGroup', 0) for c in shape['contours']), default=-1)+1
         shape['contours'].append(dict(fillGroup=group, vertices=vertices))
         anchor_id = vertices[0]['id']

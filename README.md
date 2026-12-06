@@ -148,9 +148,12 @@ the movable or fixed role in `hair_motion`.
 
 **Substrands.** Keep a visible main trunk from the root to the primary tip.
 Detach small side strands with short cuts across their bases at visible forks.
-Keep paint bands and unforked sections on the trunk. Put the overlap beneath
-each branch on the trunk's editable Fill shape using nearby hair pixels.
-This applies to fringe hair as well. Inspect the isolated trunk and reassembled hair.
+Review each major lock and the retained base, including the fringe and hair behind
+the ears. Trace each visible tip to its fork. Give the branch and stem a separate
+editable cushion at their shared cut. Strand cushions carry local painted bands
+across the seam. Joint and strand cushions default to 10 px of alpha-only edge
+blur. Each blurred Fill shape renders at 90% of its editable size about its own center.
+Verify each owner in isolation and the assembled hair at rest and through its swing.
 
 ## Try Bed Games
 

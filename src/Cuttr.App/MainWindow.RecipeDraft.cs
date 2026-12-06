@@ -72,6 +72,8 @@ public partial class MainWindow
         {
             step=new RecipeStep{Operation="divide",SplitRemainder=true,Target=target,BranchId=Guid.NewGuid().ToString("N"),
                 Outputs=[new(Guid.NewGuid().ToString("N"),first,"layer"),new(Guid.NewGuid().ToString("N"),rest,"layer")],
+                AlphaMagnetPx=CommonSettings.Current.AlphaMagnetPx,OutlineExpansionPx=CommonSettings.Current.OutlineExpansionPx,
+                FillDefaults=CommonSettings.Current.FillDefaults,
                 IslandAreaPercent=Preferences.Current.IslandAreaPercent,MinLoopArea=Preferences.Current.MinimumLoopArea};
             draftRecipe!.Steps.Add(step);
         }

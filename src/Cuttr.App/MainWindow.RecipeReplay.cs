@@ -15,7 +15,7 @@ public partial class MainWindow
     private string PickRecipeInput(string title,string prompt,List<RecipeChoice> choices,string? preferred=null)
     {
         if(choices.Count==0)throw new InvalidDataException(prompt+" — no matching target in this project.");
-        var dialog=new Window {Owner=this,Title=title,Width=410,SizeToContent=SizeToContent.Height,
+        var dialog=new Window {Owner=Shell,Title=title,Width=410,SizeToContent=SizeToContent.Height,
             ResizeMode=ResizeMode.NoResize,WindowStartupLocation=WindowStartupLocation.CenterOwner};
         LicenseWindowParts.ApplyTheme(dialog);
         var panel=new StackPanel{Margin=new(14)};
@@ -128,7 +128,7 @@ public partial class MainWindow
         if(layers.Find(l=>l.Id==id) is {} owner)
         {
             var file=new OpenFileDialog{Title=$"{owner.Name} · Reconstruction PNG ({owner.Width} × {owner.Height})",Filter=L.Get("BlyMfl")};
-            if(file.ShowDialog(this)!=true)throw new OperationCanceledException();
+            if(file.ShowDialog(Shell)!=true)throw new OperationCanceledException();
             work=await worker.Send<Document>("recipe_attach",work,path:file.FileName,options:new{layerId=id},token:token);
             id=work.Layers.Single(l=>l.Id==owner.Id).Reconstructions[^1].Id;
         }
@@ -156,7 +156,7 @@ public partial class MainWindow
     private MaskInput PickMaskFile(string title,string name)
     {
         var file=new OpenFileDialog{Title=title+" — "+L.Format("BgI2by",name),Filter=L.Get("BlyMfl")};
-        if(file.ShowDialog(this)!=true)throw new OperationCanceledException();
+        if(file.ShowDialog(Shell)!=true)throw new OperationCanceledException();
         return new(Path:file.FileName);
     }
 
@@ -167,13 +167,13 @@ public partial class MainWindow
         try { found=await worker.Send<FoundRecipeMask>("recipe_find_mask",work,options:new{layerId=id,prompt=name},token:token); }
         catch(Exception ex) when(ex is not OperationCanceledException)
         {
-            if(MessageBox.Show(this,ex.Message+"\n\n"+L.Get("ArSwap"),title,MessageBoxButton.YesNo,MessageBoxImage.Question)!=MessageBoxResult.Yes)
+            if(MessageBox.Show(Shell,ex.Message+"\n\n"+L.Get("ArSwap"),title,MessageBoxButton.YesNo,MessageBoxImage.Question)!=MessageBoxResult.Yes)
                 throw new OperationCanceledException();
             return PickMaskFile(title,name);
         }
         var bitmap=await Controls.ImageAssetCache.GetAsync(worker.Asset(found.Preview));
         token.ThrowIfCancellationRequested();
-        var dialog=new Window {Owner=this,Title=title+" · "+name,Width=640,Height=510,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+        var dialog=new Window {Owner=Shell,Title=title+" · "+name,Width=640,Height=510,WindowStartupLocation=WindowStartupLocation.CenterOwner};
         LicenseWindowParts.ApplyTheme(dialog);
         var root=new DockPanel();var actions=new WrapPanel();
         bool replace=false;
@@ -201,7 +201,7 @@ public partial class MainWindow
             if(mask.Find)mask=await FindRecipeMask(work,sourceId,step.FirstName!,title,token);
             Task<DivisionResult> Divide(bool separate)=>worker.Send<DivisionResult>("divide_layer",work,path:mask.Path,token:token,
                 options:new {layerId=sourceId,step.FirstName,step.RemainderName,mask.RegionId,recipeMask=mask.Saved,step.IslandAreaPercent,
-                    step.MinLoopArea,step.FirstOnTop,splitRemainder=separate,reportIslands=true});
+                    step.MinLoopArea,step.FirstOnTop,step.AlphaMagnetPx,step.OutlineExpansionPx,step.FillDefaults,splitRemainder=separate,reportIslands=true});
             var result=await Divide(step.SplitRemainder);
             bool separate=step.SplitRemainder;
             work=result.Document;
@@ -229,11 +229,14 @@ public partial class MainWindow
             {
                 var mask=RecipeMask(work,sourceId,output.Name,title,output.Mask);
                 inputs.Add(new {output.Name,mask.Path,mask.RegionId,mask.Saved,
-                    fillShape=output.FillMask==null?null:new {saved=output.FillMask}});
+                    fillShape=output.FillMask==null?null:new {saved=output.FillMask},
+                    jointFills=output.JointFills?.Select(maskData=>new {saved=maskData})});
             }
             var result=await worker.Send<DivisionResult>("divide_model",work,token:token,options:new {
-                layerId=sourceId,masks=inputs,step.RemainderName,step.IslandAreaPercent,step.MinLoopArea,step.HairCut,step.SplitRemainder,
-                remainderFill=fill==null?null:new {saved=fill}});
+                layerId=sourceId,masks=inputs,step.RemainderName,step.IslandAreaPercent,step.MinLoopArea,step.HairCut,step.SplitRemainder,step.AlphaMagnetPx,step.OutlineExpansionPx,step.FillDefaults,
+                jointBlurPx=step.JointBlurPx??10,jointScalePercent=step.JointScalePercent??90,
+                remainderFill=fill==null?null:new {saved=fill},
+                remainderJointFills=step.RemainderJointFills?.Select(maskData=>new {saved=maskData})});
             var created=result.Document.RecipeSteps![^1];
             var namedOutputs=created.Outputs.Where(o=>o.Role?.StartsWith("remainder:")!=true).ToList();
             var expected=step.Outputs.Where(o=>o.Id!=step.RemainderId && o.Role?.StartsWith("remainder:")!=true).ToList();

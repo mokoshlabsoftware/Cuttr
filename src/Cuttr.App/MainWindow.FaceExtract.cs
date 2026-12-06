@@ -21,7 +21,7 @@ public partial class MainWindow
             foreach(var side in new[]{"EYE_L","EYE_R"})
             {
                 outputs.Add(Output(side,side,"folder"));
-                foreach(var name in new[]{"sclera","retina","pupil","glint","eyelash_down","eyelash_up"})
+                foreach(var name in new[]{"sclera","retina","pupil","glint","eyelash_down","eyelash_up","eyelid_down","eyelid_up"})
                     outputs.Add(Output(name,side+"."+name));
             }
             eyeStage=new(){Operation="eyeDivision",SplitRemainder=true,Target=source,Outputs=outputs,BranchId=Guid.NewGuid().ToString("N")};
@@ -34,7 +34,8 @@ public partial class MainWindow
             features.AddRange(eyeStage.Outputs);
             features.Add(new(eyeStage.BranchId!,source.Name,"folder",Role:"eyeBranch"));
         }
-        return new(){Operation="faceExtract",Target=source,Outputs=features,EyeStage=eyeStage,BranchId=Guid.NewGuid().ToString("N"),
+        return new(){Operation="faceExtract",AlphaMagnetPx=CommonSettings.Current.AlphaMagnetPx,
+            OutlineExpansionPx=CommonSettings.Current.OutlineExpansionPx,FillDefaults=CommonSettings.Current.FillDefaults,Target=source,Outputs=features,EyeStage=eyeStage,BranchId=Guid.NewGuid().ToString("N"),
             SkinPrompt=LayerRecipe.FaceSkinPrompt,ReconstructionEffectId=Guid.NewGuid().ToString("N")};
     }
 
@@ -71,11 +72,12 @@ public partial class MainWindow
                     var adjacent=Path.ChangeExtension(projectPath,".eyes.png");
                     if(File.Exists(adjacent))picker.FileName=adjacent;
                 }
-                if(picker.ShowDialog(this)!=true)throw new OperationCanceledException();
+                if(picker.ShowDialog(Shell)!=true)throw new OperationCanceledException();
                 path=picker.FileName;saved=null;
             }
             var result=await worker.Send<EyeDivisionResult>("divide_eyes",work,path:path,token:token,
-                options:new {layerId=id,recipeMask=saved,step.SplitRemainder});
+                options:new {layerId=id,recipeMask=saved,step.SplitRemainder,
+                    requireEyelids=step.Outputs.Any(o=>o.Name=="eyelid_up")});
             return result.Document;
         }
         bool useSaved=FaceFeatures.All(name=>step.Outputs.Single(p=>p.Role==name).Mask!=null) &&
@@ -95,7 +97,7 @@ public partial class MainWindow
             masks.Add(new{name,mask.Path,mask.RegionId,mask.Saved});
         }
         return await worker.Send<Document>("face_extract",work,options:new{layerId=id,masks,bundleEyes=step.EyeStage!=null,
-            brows,step.BrowSkinMask},token:token);
+            brows,step.BrowSkinMask,step.OutlineExpansionPx,step.AlphaMagnetPx,step.FillDefaults},token:token);
     }
 
     private async Task ChooseFaceExtract(SourceLayer? source)

@@ -59,7 +59,7 @@ public partial class MainWindow
     private void ToggleRecipe()
     {
         if(recipeWindow!=null){recipeWindow.Close();return;}
-        var window=new Window {Owner=this,Width=Math.Min(880,SystemParameters.WorkArea.Width),Height=Math.Min(540,SystemParameters.WorkArea.Height),
+        var window=new Window {Owner=Shell,Width=Math.Min(880,SystemParameters.WorkArea.Width),Height=Math.Min(540,SystemParameters.WorkArea.Height),
             MinWidth=420,MinHeight=300,ShowInTaskbar=false,WindowStartupLocation=WindowStartupLocation.CenterOwner};
         LicenseWindowParts.ApplyTheme(window);recipeWindow=window;
         var layout=new DockPanel();

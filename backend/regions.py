@@ -52,6 +52,22 @@ def validate_regions(regions, layers):
             raise ValueError('Invalid region edit flags.')
         if not isinstance(region.get('contours'), list):
             raise ValueError('Invalid region contours.')
+        blur_by_group={}
+        scale_by_group={}
+        for contour in region['contours']:
+            if isinstance(contour,dict):
+                scale=contour.get('blurScalePercent',90)
+                if type(scale) is not int or not 1<=scale<=100 or scale_by_group.setdefault(contour.get('fillGroup',0),scale)!=scale:
+                    raise ValueError('Each Fill shape group needs a single scale from 1 to 100 percent.')
+            if isinstance(contour,dict) and type(contour.get('sampleStrandColor',False)) is not bool:
+                raise ValueError('Strand Fill shape color sampling must be a boolean.')
+            if isinstance(contour,dict) and 'alphaBoxBlur' in contour:
+                blur=contour['alphaBoxBlur']
+                if type(blur) is not int or not 0<=blur<=128:
+                    raise ValueError('Fill shape alpha blur must be a whole number from 0 to 128 pixels.')
+                group=contour.get('fillGroup',0)
+                if type(group) is not int or blur_by_group.setdefault(group,blur)!=blur:
+                    raise ValueError('Each Fill shape group needs a single alpha blur radius.')
         for key in ('collapseSignature', 'cleanAlphaHash'):
             if region.get(key) is not None and (not isinstance(region[key], str) or len(region[key]) != 64 or any(c not in '0123456789abcdef' for c in region[key])):
                 raise ValueError('Invalid collapsed region signature.')

@@ -97,7 +97,21 @@ public partial class App : Application
         IsTestRun |= e.Args.Contains("--shared-space-test");
         bool layerWorkspaceTest=e.Args.Contains("--layer-workspace-test");
         IsTestRun |= layerWorkspaceTest;
-        Preferences.Load();
+        EditorConnection? connection=null;
+        if(!IsTestRun)
+        {
+            connection=new EditorConnection();
+            if(!connection.Claim())
+            {
+                try { EditorConnection.Forward(e.Args.Where(File.Exists).Select(Path.GetFullPath).ToArray()); }
+                catch(Exception error) { LogException(error,"Contacting the open editor");MessageBox.Show(error.Message,"Cuttr"); }
+                connection.Dispose();
+                Shutdown();
+                return;
+            }
+            Exit+=(_,_)=>connection.Dispose();
+        }
+        Preferences.Load(); CommonSettings.Load();
         Appearance.Initialize();
         L.ChangeLanguage(Preferences.Current.Language);
         DispatcherUnhandledException += (_, args) =>
@@ -134,8 +148,9 @@ public partial class App : Application
             }
         }
         // Existing desktop scenarios use the legacy fixture workflow.
-        var window = new MainWindow(legacyLayerTest:IsTestRun && !layerWorkspaceTest);
-        MainWindow = window;
+        var shell = new EditorWindow(legacyLayerTest:IsTestRun && !layerWorkspaceTest);
+        var window = shell.Active!;
+        MainWindow = shell;
         ShutdownMode=ShutdownMode.OnMainWindowClose;
         if (layerWorkspaceTest) window.Loaded += async (_, _) => await window.RunLayerWorkspaceTest();
         else if (e.Args.Contains("--shared-space-test")) window.Loaded += async (_, _) => await window.RunSharedSpaceTest();
@@ -164,7 +179,8 @@ public partial class App : Application
         else if (e.Args.Contains("--islands-test")) window.Loaded += async (_, _) => await window.RunIslandsTest();
         else if (e.Args.Contains("--node-preview-test")) window.Loaded += async (_, _) => await window.RunNodePreviewTest();
         else if (e.Args.Contains("--license-test")) window.Loaded += async (_, _) => await window.RunLicenseTest();
-        else if (e.Args.Length > 0 && File.Exists(e.Args[0])) window.Loaded += async (_, _) => await window.OpenPath(e.Args[0]);
-        window.Show();
+        else if (e.Args.Any(File.Exists)) shell.Loaded += async (_, _) => await shell.OpenFiles(e.Args.Where(File.Exists));
+        shell.Show();
+        if(connection!=null)_=connection.Listen(shell);
     }
 }

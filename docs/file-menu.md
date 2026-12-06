@@ -1,7 +1,7 @@
 # File menu and project commands
 
 Cuttr uses TracerLab's compact upper-window layout: a 32-pixel menu/title row,
-then an action toolbar. File, View, Tools and Help use the shared palette and
+a document tab strip and an action toolbar. File, View, Tools and Help use the shared palette and
 localization. The title displays the current project filename and marks unsaved
 changes with an asterisk. Window controls, native caption dragging and resize
 edges remain available.
@@ -22,8 +22,11 @@ Terminal is always the final item, below the section's closing separator.
 Open Recent lists the 10 most recently opened PSD/PSB files and opened or saved
 Cuttr projects, newest first. Full paths distinguish identical filenames and are
 also available in tooltips. History persists in `%LOCALAPPDATA%/Cuttr/recent-files.json`.
-Recent entries
-use the standard open flow, including the unsaved-changes prompt and busy guard.
+Selecting multiple PSD, PSB or Cuttr files opens one tab per document. Opening
+the same path selects its existing tab. Each tab keeps its edits, undo history,
+selection and view. Ctrl+Tab and Ctrl+Shift+Tab cycle through tabs. Ctrl+W or
+the tab's close button closes the selected document and prompts for unsaved
+changes. PNG drops and clipboard images continue to add layers to the active tab.
 Failed or cancelled opens and saves do not add entries. Missing files use the
 normal open error and remain in the list so temporarily unavailable files can be retried.
 

@@ -37,6 +37,7 @@ public partial class MainWindow
             layer.VectorOwnership=rendered.VectorOwnership;
             layer.VectorOwnershipReference=rendered.VectorOwnershipReference;
             layer.VectorExclusion=rendered.VectorExclusion;
+            layer.BrowCutout=rendered.BrowCutout;
             layer.MergeInputs=rendered.MergeInputs;
             layer.CommonAreas=rendered.CommonAreas;
             layer.CommonEdgeWidths=rendered.CommonEdgeWidths;
@@ -79,7 +80,7 @@ public partial class MainWindow
     private async Task ChooseDivision(SourceLayer? source)
     {
         if (source == null || !CanDivide(source)) return;
-        var dialog = new Window { Owner=this, Width=390, SizeToContent=SizeToContent.Height,
+        var dialog = new Window { Owner=Shell, Width=390, SizeToContent=SizeToContent.Height,
             ResizeMode=ResizeMode.NoResize, WindowStartupLocation=WindowStartupLocation.CenterOwner };
         LicenseWindowParts.ApplyTheme(dialog);
         L.Set(dialog, "Title", L.Get("DvCmd1"));
@@ -118,7 +119,7 @@ public partial class MainWindow
         if(picker.SelectedIndex==0)
         {
             var file=new OpenFileDialog { Title=L.Get("DvMask"), Filter=L.Get("BlyMfl") };
-            if(file.ShowDialog(this)!=true)return;
+            if(file.ShowDialog(Shell)!=true)return;
             path=file.FileName;
         }
         await DivideLayer(source,first.Text.Trim(),remainder.Text.Trim(),path,
@@ -140,7 +141,7 @@ public partial class MainWindow
             var adjacent = Path.ChangeExtension(projectPath, ".eyes.png");
             if (File.Exists(adjacent)) picker.FileName = adjacent;
         }
-        if (picker.ShowDialog(this) != true) return;
+        if (picker.ShowDialog(Shell) != true) return;
         var current = document!;
         await RunBusy(L.Get("AyeDiv"), async token =>
         {
@@ -170,6 +171,8 @@ public partial class MainWindow
         {
             var result=await worker.Send<DivisionResult>("divide_layer",current,path:maskPath,token:token,
                 options:new { layerId=layer.Id, firstName, remainderName, regionId, firstOnTop, reportIslands=true,
+                    alphaMagnetPx=maskPath==null?0:CommonSettings.Current.AlphaMagnetPx,
+                    CommonSettings.Current.OutlineExpansionPx,CommonSettings.Current.FillDefaults,
                     islandAreaPercent=Preferences.Current.IslandAreaPercent, minLoopArea=Preferences.Current.MinimumLoopArea });
             var updated=result.Document;
             token.ThrowIfCancellationRequested();
@@ -311,7 +314,7 @@ public partial class MainWindow
             layer.FillerOutline = Json.Decode<BezierRegion>(Json.Encode(outline));
             layer.FillerOutline.Id = "filler:" + layer.Id;
             layer.FillerIsSilhouette = layer.CastShadow == null;
-            layer.FillerSettings = new FillerSettings();
+            layer.FillerSettings = CommonSettings.Current.FillDefaults;
             foreach(var vertex in layer.FillerOutline.Contours.SelectMany(contour=>contour.Vertices))
             {
                 vertex.SeamId=null;vertex.JunctionId=null;vertex.SeamReverse=false;

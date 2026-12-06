@@ -2,6 +2,7 @@
 import uuid
 
 import numpy as np
+from extraction_settings import cut_options
 from PIL import Image, ImageChops, ImageDraw
 from scipy.ndimage import binary_dilation, binary_erosion, binary_fill_holes, distance_transform_edt, find_objects, label
 from scipy.spatial import ConvexHull
@@ -35,10 +36,55 @@ def brow_skin_evidence(engine, doc, head, brows):
         if ImageChops.multiply(combined,evidence).getbbox():
             raise ValueError('The left and right eyebrow masks must select separate strokes.')
         combined = ImageChops.lighter(combined,evidence)
+    for mask in brows.get('visible_brows', []):
+        evidence, _ = engine.read_workspace_mask(doc,frame,mask['path'],'Visible brow','auto',mask.get('bounds'),trace=False)
+        combined = ImageChops.lighter(combined,evidence)
     return pack_mask(head,combined,(frame['left']-head['left'],frame['top']-head['top']))
 
 
-def extract_face(engine, doc, layer_id, masks, *, bundle_eyes=False, brows=None, brow_skin_mask=None):
+def cut_brows_from_surface(engine,doc,layer,mask,bounds):
+    """Subtract registered brow paint before native underpaint and reconstruction."""
+    from regions import trace_region
+    x,y=layer['left']-bounds[0],layer['top']-bounds[1]
+    local=mask.crop((x,y,x+layer['width'],y+layer['height']))
+    with Image.open(engine.path(layer['image'])) as opened:
+        removed=(np.asarray(local)>=128) & (np.asarray(opened.getchannel('A'))>0)
+    if not removed.any():
+        return False
+    if existing:=layer.get('browCutout'):
+        frame=(layer['left'],layer['top'],layer['width'],layer['height'])
+        removed |= np.asarray(engine.workspace_curve_mask(existing,frame[:2],frame))>=128
+    # Keep unrelated Outline shape anchors and native source evidence unchanged.
+    geometry=trace_region(removed,removed,layer['id'],is_alpha=True,compact=True,synthesize=True,
+                          **engine.curve_options(doc))
+    layer['browCutout']=engine.layer_outline(layer,doc,geometry)
+    layer['browCutout']['id']='brow-cutout:'+layer['id']
+    return True
+
+
+def remove_source_brows(engine,doc,head,brows):
+    # Explicit original strokes can extend outside the reconstructed shapes.
+    # An empty reviewed list means both original brows were completely hidden.
+    selections=brows.get('visible_brows')
+    if selections is None:
+        selections=[brows['left'],brows['right']]
+    combined=Image.new('L',(head['width'],head['height']))
+    for spec in selections:
+        bounds=spec.get('bounds')
+        if bounds is None and brows.get('image',{}).get('bounds'):
+            frame=brows['image']['bounds']
+            with Image.open(spec['path']) as opened:
+                if opened.size==(frame[2]-frame[0],frame[3]-frame[1]):bounds=frame
+        if bounds and (bounds[2]<=head['left'] or bounds[3]<=head['top'] or
+                       bounds[0]>=head['left']+head['width'] or bounds[1]>=head['top']+head['height']):
+            continue
+        mask,_=engine.read_workspace_mask(doc,head,spec['path'],'Original brow','auto',bounds,trace=False)
+        combined=ImageChops.lighter(combined,mask)
+    if cut_brows_from_surface(engine,doc,head,combined,(head['left'],head['top'])):
+        engine.update_workspace_cuts(doc,{head['id']})
+
+
+def extract_face(engine, doc, layer_id, masks, *, bundle_eyes=False, brows=None, brow_skin_mask=None, cut_settings=None):
     head = engine.workspace_split_target(doc, layer_id)
     if head.get('isLatent') or [m['name'] for m in masks] != list(FEATURES):
         raise ValueError('Select an active head and supply registered masks for ears, mouth and nose.')
@@ -48,7 +94,7 @@ def extract_face(engine, doc, layer_id, masks, *, bundle_eyes=False, brows=None,
     if bundle_eyes and (not eye_stage or eye_stage['operation']!='eyeDivision' or
             not any(p['id']==layer_id and p.get('role')=='head:0' for p in eye_stage['outputs'])):
         raise ValueError('The eye stage must produce this head for the Face extract package.')
-    pieces, _ = divide_model(engine,doc,layer_id,masks,BASE)
+    pieces, _ = divide_model(engine,doc,layer_id,masks,BASE,**(cut_options() if cut_settings is None else cut_settings))
     steps = doc['recipeSteps']
     split = steps[-1]
     layers = {p['id']:p for p in doc['layers']}
@@ -102,6 +148,11 @@ def extract_face(engine, doc, layer_id, masks, *, bundle_eyes=False, brows=None,
         path, box = registered_mask(engine,head,brow_skin_mask)
         evidence, _ = engine.read_workspace_mask(doc,head,path,'Eyebrows','auto',box,trace=False)
         gaps |= (np.asarray(evidence)>0) & skin
+        retained=layers[layer_id]
+        if retained.get('vectorSource') and not retained.get('isInitialImage'):
+            cut_brows_from_surface(engine,doc,retained,evidence,(head['left'],head['top']))
+        for base in bases:
+            cut_brows_from_surface(engine,doc,base,evidence,(head['left'],head['top']))
     if not gaps.any():
         raise ValueError('The selected features leave no missing skin to fill.')
     distance = distance_transform_edt(~gaps)
@@ -143,6 +194,7 @@ def extract_face(engine, doc, layer_id, masks, *, bundle_eyes=False, brows=None,
     engine.update_workspace_cuts(doc,{piece['id'] for piece in bases})
     package = dict(operation='faceExtract',target=target(head),outputs=outputs,branchId=branch['id'],
                    skinPrompt=SKIN_PROMPT,reconstructionEffectId=effect_id)
+    package.update({key: split[key] for key in ('alphaMagnetPx','outlineExpansionPx','fillDefaults') if key in split})
     if brow_skin_mask:
         package['browSkinMask'] = brow_skin_mask
     if eye_stage:

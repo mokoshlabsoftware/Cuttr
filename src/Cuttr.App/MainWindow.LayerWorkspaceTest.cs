@@ -116,7 +116,7 @@ public partial class MainWindow
                 ToggleRecipe();SetDraft(recipe,"Face extract",false);
                 var accept=new System.Windows.Threading.DispatcherTimer{Interval=TimeSpan.FromMilliseconds(100)};
                 accept.Tick+=(_,_)=>{
-                    var input=OwnedWindows.Cast<Window>().FirstOrDefault(w=>w.IsVisible && w.Content is StackPanel p &&
+                    var input=Shell.OwnedWindows.Cast<Window>().FirstOrDefault(w=>w.IsVisible && w.Content is StackPanel p &&
                         p.Children.OfType<ComboBox>().Any() && p.Children.OfType<Button>().Any(b=>b.IsDefault));
                     if(input!=null)input.DialogResult=true;
                 };
@@ -215,7 +215,7 @@ public partial class MainWindow
                 var confirm=new System.Windows.Threading.DispatcherTimer{Interval=TimeSpan.FromMilliseconds(100)};
                 confirm.Tick+=(_,_)=>
                 {
-                    var dialog=OwnedWindows.Cast<Window>().FirstOrDefault(w=>w.IsVisible && w.Content is StackPanel p &&
+                    var dialog=Shell.OwnedWindows.Cast<Window>().FirstOrDefault(w=>w.IsVisible && w.Content is StackPanel p &&
                         p.Children.OfType<ComboBox>().Any() && p.Children.OfType<Button>().Any(b=>b.IsDefault));
                     if(dialog!=null)dialog.DialogResult=true;
                 };
@@ -485,7 +485,7 @@ public partial class MainWindow
                 var accept=new System.Windows.Threading.DispatcherTimer{Interval=TimeSpan.FromMilliseconds(50)};
                 int prompts=0;bool cancelSecond=false;
                 accept.Tick+=(_,_)=>{
-                    var input=OwnedWindows.Cast<Window>().FirstOrDefault(w=>w.IsVisible && w.Content is StackPanel p &&
+                    var input=Shell.OwnedWindows.Cast<Window>().FirstOrDefault(w=>w.IsVisible && w.Content is StackPanel p &&
                         p.Children.OfType<ComboBox>().Any() && p.Children.OfType<Button>().Any(b=>b.IsDefault));
                     if(input!=null)input.DialogResult=!(cancelSecond && ++prompts==3);
                 };

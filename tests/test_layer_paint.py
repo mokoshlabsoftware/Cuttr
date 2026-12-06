@@ -5,14 +5,28 @@ from pathlib import Path
 
 from PIL import Image
 from psd_tools import PSDImage
+from psd_tools.api.layers import Group, PixelLayer
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'backend'))
 from layer_paint import edit_paint
 from mask_mcp import read_source
+from psd_export import ExportPSD
 from worker import Engine
 
 
 class LayerPaintTest(unittest.TestCase):
+    def test_banded_export_matches_full_frame_composite(self):
+        psd = ExportPSD.new('RGBA',(41,35))
+        group = Group.new(psd,name='Face')
+        PixelLayer.frompil(Image.new('RGBA',(30,24),(120,80,40,255)),group,left=2,top=4)
+        PixelLayer.frompil(Image.new('RGBA',(19,20),(200,140,20,127)),group,left=13,top=9)
+        hidden = PixelLayer.frompil(Image.new('RGBA',(41,35),'green'),psd)
+        hidden.visible = False
+        expected = psd.composite(color=(.1,.2,.3),alpha=1.0)
+        psd.preview_pixel_budget = 41*5
+        actual = psd.composite(color=(.1,.2,.3),alpha=1.0)
+        self.assertEqual(actual.convert('RGBA').tobytes(),expected.convert('RGBA').tobytes())
+
     def test_registered_retouch_survives_rerender_visibility_export_and_reload(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -64,8 +78,7 @@ class LayerPaintTest(unittest.TestCase):
                 reopened.export(dict(restored,separateReconstructions=separate),out)
                 psd=PSDImage.open(out)
                 self.assertEqual(psd.composite().getpixel((27,18))[:3],(255,0,0))
-                if separate:
-                    self.assertTrue(any(l.name=='Head - Paint' for l in psd.descendants()))
+                self.assertFalse(next(l for l in psd.descendants() if l.name=='Head - Reconstruction 1').visible)
 
             child_mask=Image.new('L',(72,48))
             child_mask.paste(255,(24,12,36,36))
@@ -76,3 +89,12 @@ class LayerPaintTest(unittest.TestCase):
             child=next(l for l in doc['layers'] if l['id']==child['id'])
             with Image.open(engine.path(child['image'])) as opened:
                 self.assertEqual(opened.getpixel((33-child['left'],21-child['top'])),(0,0,255,255))
+            self.assertTrue(next(l for l in doc['layers'] if l['id']==owner['id'])['isLatent'])
+            for masked in (False, True):
+                out = root/f'latent-{masked}.psd'
+                engine.export(dict(doc,exportWithMask=masked),out)
+                archive, = [l for l in PSDImage.open(out).descendants() if l.name=='Head - Reconstruction 1']
+                self.assertFalse(archive.visible)
+                exported = archive.topil().convert('RGBA')
+                self.assertEqual(exported.getpixel((27-archive.left,18-archive.top)), (0,128,0,255))
+                self.assertEqual(exported.getpixel((6-archive.left,6-archive.top)), (255,0,0,127))

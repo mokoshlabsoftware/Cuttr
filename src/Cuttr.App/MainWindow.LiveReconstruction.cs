@@ -189,8 +189,8 @@ public partial class MainWindow
     {
         if (busy || document is not {} current) return;
         var picker = new OpenFileDialog { Title=L.Get("DvMask"), Filter=L.Get("BlyMfl") };
-        if (picker.ShowDialog(this)!=true) return;
-        var dialog = new Window { Owner=this, Width=360, SizeToContent=SizeToContent.Height,
+        if (picker.ShowDialog(Shell)!=true) return;
+        var dialog = new Window { Owner=Shell, Width=360, SizeToContent=SizeToContent.Height,
             ResizeMode=ResizeMode.NoResize, WindowStartupLocation=WindowStartupLocation.CenterOwner };
         LicenseWindowParts.ApplyTheme(dialog);
         L.Set(dialog,"Title",L.Get("RxExtr"));

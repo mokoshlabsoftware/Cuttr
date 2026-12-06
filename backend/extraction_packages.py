@@ -1,6 +1,7 @@
 """Composed extraction operations. All geometry is registered to the document."""
+from extraction_settings import cut_options
 from pathlib import Path
-from typing import NotRequired, TypedDict
+from typing import Literal, NotRequired, TypedDict
 
 from PIL import Image, ImageChops
 
@@ -24,6 +25,8 @@ class Fork(TypedDict):
 
 class MajorLock(TypedDict):
     mask: RegisteredMask
+    covers: NotRequired[list[Literal['ears','nose','mouth','eyes']]]
+    behind: NotRequired[list[Literal['ears','nose','mouth','eyes']]]
     # An explicit null records the review of a freely hanging lock.
     remainder_fill: RegisteredMask | None
     forks: list[Fork]
@@ -42,6 +45,8 @@ class BrowSelection(TypedDict):
     effect_id: str
     left: RegisteredMask
     right: RegisteredMask
+    layers: NotRequired[dict[str, str]]
+    visible_brows: NotRequired[list[RegisteredMask]]
 
 
 class FaceSelection(TypedDict):
@@ -50,6 +55,7 @@ class FaceSelection(TypedDict):
     mouth: RegisteredMask
     nose: RegisteredMask
     brows: BrowSelection
+    mouth_details: NotRequired[RegisteredMask]
 
 
 def png_path(path):
@@ -69,7 +75,7 @@ def hair_cut(engine, doc, source_id, name, retained_name, mask, extension, separ
         raise ValueError('Choose an active hair layer.')
     selection = mask if mask.get('saved') or mask.get('regionId') else registered(mask)
     covered, _ = read_mask(engine, doc, source, selection)
-    local = None
+    local = requested = None
     if extension:
         # Underpaint belongs only underneath the removed part, even if the
         # reviewed attachment mask extends beyond the edge of its crop.
@@ -83,10 +89,10 @@ def hair_cut(engine, doc, source_id, name, retained_name, mask, extension, separ
         x,y = source['left']+offset[0],source['top']+offset[1]
         return dict(path=engine.path(engine.png(image,'masks')), bounds=(x,y,x+image.width,y+image.height))
 
-    masks = [dict(selection, name=name)]
+    masks = [dict(selection, name=name, jointHint=requested)]
     fill = spec(local) if local is not None else None
     pieces, count = divide_model(engine, doc, source_id, masks, retained_name, remainder_fill=fill,
-                                hair_cut=True,split_remainder=separate)
+                                hair_cut=True,split_remainder=separate,**cut_options(multi=True))
     return pieces[0]['id'], [p['id'] for p in pieces[1:]], count
 
 
@@ -101,12 +107,23 @@ def full_hair(engine, doc, layer_id, selection):
         layer_id = doc['recipeSteps'][-1]['outputs'][0]['id']
     strands, islands = [], []
 
-    def cut(source_id, name, rest, evidence, extension):
+    def cut(source_id, name, rest, evidence, extension, following=None):
         choice = evidence.get('continue_element')
         part, retained, count = hair_cut(engine,doc,source_id,name,rest,evidence['mask'],extension)
         if choice is not None and (type(choice) is not int or not 1<=choice<=len(retained)):
             raise ValueError(f'Choose a continuation element between 1 and {len(retained)}.')
         current = retained[(choice or 1)-1]
+        if choice is None and following and len(retained)>1:
+            def overlap(key):
+                piece = engine.workspace_split_target(doc,key)
+                area = following.get('bounds')
+                if area and (area[0]>=piece['left']+piece['width'] or area[2]<=piece['left'] or
+                             area[1]>=piece['top']+piece['height'] or area[3]<=piece['top']):
+                    return 0
+                mask,_ = read_mask(engine,doc,piece,registered(following))
+                with Image.open(engine.path(piece['image'])) as opened:
+                    return sum(ImageChops.multiply(mask,opened.getchannel('A')).histogram()[128:])
+            current = max(retained,key=overlap)
         islands.append(dict(layer_id=current,count=count,elements=retained))
         return part,current
 
@@ -122,18 +139,21 @@ def full_hair(engine, doc, layer_id, selection):
         name = strand_name(i)
         final = i == len(locks)
         rest_name = ('Hair base' if selection['final_fixed'] else strand_name(i+1)) if final else f'Hair remainder {i}'
-        part, layer_id = cut(layer_id,name,rest_name,lock,lock['remainder_fill'])
+        part, layer_id = cut(layer_id,name,rest_name,lock,lock['remainder_fill'],locks[i]['mask'] if not final else None)
         strands.append(subdivide(part, name, lock['forks'], 'movable'))
     name = engine.workspace_split_target(doc, layer_id)['name']
     strands.append(subdivide(layer_id, name, selection['final_forks'], 'fixed' if selection['final_fixed'] else 'movable'))
     return dict(strands=strands, remainders=islands)
 
 
-def full_face(engine, doc, layer_id, selection):
-    eyes = divide_eyes(engine, doc, layer_id, png_path(selection['eye_map_path']))
+def full_face(engine, doc, layer_id, selection, *, require_eyelids=False):
+    eyes = divide_eyes(engine, doc, layer_id, png_path(selection['eye_map_path']),require_eyelids=require_eyelids)
     masks = [dict(registered(selection[name]), name=name) for name in FEATURES]
     face = extract_face(engine, doc, eyes['remainder'][0], masks, bundle_eyes=True, brows=selection['brows'])
     brows = extract_brows(engine, doc, selection['brows'], face['folder'])
+    if selection.get('mouth_details'):
+        from mouth_extraction import divide_mouth
+        face['mouth_details'] = divide_mouth(engine,doc,face['parts']['mouth'],registered(selection['mouth_details']))
     return dict(eyes=eyes, eyebrows=brows, **face)
 
 
@@ -143,9 +163,14 @@ def extract_brows(engine, doc, brows, folder_id):
                   effectId=brows['effect_id'], useEffectMask=False)
     eyebrow_ids = {}
     for side in ('left', 'right'):
-        mask = registered(brows[side])
-        part = engine.extract_from_reconstruction(doc, source, mask['path'], f'{side.title()} eyebrow',
-                                                  bounds=mask['bounds'])
+        if key := brows.get('layers', {}).get(side):
+            part = engine.workspace_split_target(doc, key)
+            if part.get('reconstructionSource') != source:
+                raise ValueError('The selected eyebrow belongs to a different reconstruction.')
+        else:
+            mask = registered(brows[side])
+            part = engine.extract_from_reconstruction(doc, source, mask['path'], f'{side.title()} eyebrow',
+                                                      bounds=mask['bounds'])
         if not part.get('parentId'):
             part['folderId'] = folder_id
         # Render the brows above the filled skin in their shared feature folder.

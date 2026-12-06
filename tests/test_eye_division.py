@@ -106,7 +106,7 @@ class EyeDivisionTest(unittest.TestCase):
             self.assertEqual(hashlib.sha256(source.read_bytes()).digest(), original)
             pixels[pixels[:,:,0] == 128, 0] = 96
             Image.fromarray(pixels).save(guide, pnginfo=info)
-            with self.assertRaisesRegex(ValueError, 'all six'):
+            with self.assertRaisesRegex(ValueError, 'all eye paint labels'):
                 divide_eyes(str(source), work, 'face', str(guide))
             self.assertEqual(len(list(root.glob('cuttr-eyes-*.cuttr'))), 1)
             for command in ('attach_fill_shape_reconstruction', 'divide_layer', 'merge_layer_islands', 'divide_eyes'):

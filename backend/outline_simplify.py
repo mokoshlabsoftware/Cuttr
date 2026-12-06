@@ -55,7 +55,7 @@ def _joined_cubic(curves, lengths, tolerance):
                                 np.stack((middle, quarter[:, 1], half[:, 2], e[:, 3]), axis=1)))
 
 
-def simplify_outline(region, tolerance=1.5, *, include_edited=False):
+def simplify_outline(region, tolerance=1.5, *, include_edited=False, pinned=()):
     """Simplify generated, unlinked contours in place. Keep their order and IDs."""
     if region.get('edited') and not include_edited:
         return 0
@@ -76,6 +76,7 @@ def simplify_outline(region, tolerance=1.5, *, include_edited=False):
         if limit <= 0:
             continue
         cuts = {0, n}
+        cuts.update(pinned)
         for i, vertex in enumerate(vertices):
             before, after = anchors[i]-incoming[i], outgoing[i]-anchors[i]
             scale = np.linalg.norm(before) * np.linalg.norm(after)
@@ -127,3 +128,73 @@ def simplify_outline(region, tolerance=1.5, *, include_edited=False):
         contour['vertices'] = reduced
         removed += n - len(reduced)
     return removed
+
+
+def reduce_dense_contour(contour, size, tolerance):
+    """Keep local pixel contacts while reducing a dense, unlinked generated loop."""
+    from scipy.ndimage import binary_dilation, find_objects, label
+    from regions import rasterize_coverage
+
+    def raster(c):
+        return np.asarray(rasterize_coverage(dict(contours=[c]), size)) >= 128
+
+    def topology(mask):
+        return label(mask, structure=np.ones((3, 3)))[1], label(~mask)[1]
+
+    original = raster(contour)
+    def components(mask):
+        return (label(mask, structure=np.ones((3,3))),label(~mask))
+
+    def displaced_components(before, after):
+        repair = np.zeros_like(original)
+        matches = True
+        for (a,n),(b,m) in zip(before, after):
+            if n == m == 1:
+                continue
+            overlap = (a != 0) & (b != 0)
+            pairs = np.unique(a[overlap].astype(np.int64)*(m+1) + b[overlap])
+            for ids,count,links in ((a,n,pairs//(m+1)), (b,m,pairs%(m+1))):
+                unmatched = np.bincount(links,minlength=count+1) != 1
+                unmatched[0] = False
+                if unmatched.any():
+                    matches = False
+                    # Preserve the small pocket or island where it was drawn.
+                    # A split in a large component is located below at its neck.
+                    unmatched &= np.bincount(ids.ravel(),minlength=count+1) <= 1024
+                    repair |= unmatched[ids]
+        return matches, repair
+
+    expected = components(original)
+    vertices = contour['vertices']
+    x = np.clip(np.floor([v['x'] for v in vertices]).astype(int), 0, size[0]-1)
+    y = np.clip(np.floor([v['y'] for v in vertices]).astype(int), 0, size[1]-1)
+    pinned = set()
+    for _ in range(4):
+        candidate = dict(contour)
+        if not simplify_outline(dict(contours=[candidate]), tolerance, pinned=pinned):
+            break
+        fitted = raster(candidate)
+        matches, protect = displaced_components(expected,components(fitted))
+        close_area = (fitted & original).sum() >= .99*(fitted | original).sum()
+        if matches and close_area:
+            return candidate
+        if not close_area:
+            tolerance *= .65
+            if matches:
+                continue
+        changes, _ = label(fitted != original, structure=np.ones((3, 3)))
+        for index, box in enumerate(find_objects(changes), 1):
+            rows, cols = box
+            area = np.s_[max(0,rows.start-2):rows.stop+2, max(0,cols.start-2):cols.stop+2]
+            changed = changes[area] == index
+            before = original[area]
+            if topology(before) != topology(before ^ changed):
+                protect[area] |= changed
+        close = np.flatnonzero(binary_dilation(protect, iterations=3)[y, x])
+        additions = {int((i+j) % len(vertices)) for i in close for j in (-1, 0, 1)}
+        if not additions - pinned:
+            if close_area:
+                break
+            continue
+        pinned.update(additions)
+    return contour

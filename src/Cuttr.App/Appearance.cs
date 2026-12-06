@@ -93,7 +93,6 @@ internal sealed class PreferenceData
     public int ReconstructionOutline { get; set; } = 2;
     public int ReconstructionFeather { get; set; } = 2;
     public bool ShowEffectMiniValues { get; set; } = true;
-    public bool SeparateReconstructions { get; set; }
 }
 
 internal static class Preferences

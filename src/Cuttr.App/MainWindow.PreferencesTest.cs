@@ -150,7 +150,7 @@ public partial class MainWindow
             Check(emptyPromptColor.R < promptColor.R && emptyPromptColor.G < promptColor.G && emptyPromptColor.B < promptColor.B,
                 "Empty prompt color is a darker shade of the editable prompt color");
             var brush = (SolidColorBrush)B("ControlBrush");
-            prefs = new PreferencesWindow { Owner = this }; prefs.Show(); prefs.UpdateLayout();
+            prefs = new PreferencesWindow { Owner = Shell }; prefs.Show(); prefs.UpdateLayout();
             var fields = Walk(prefs).OfType<TextBox>().ToArray();
             Check(fields.Length == Appearance.Keys.Length, "Preferences exposes every palette role");
             Check(Walk(prefs).OfType<TextBlock>().Any(label=>label.Text=="Prompt tags / outlines"),
@@ -211,7 +211,7 @@ public partial class MainWindow
             Check(file.Items.OfType<MenuItem>().Any(m => Equals(m.Header, "Preferences…")), "Already-open File menu refreshes on a second language change");
             file.IsSubmenuOpen = false;
             busy = false; UpdateControls();
-            var canvas = new NodeCanvas(); var host = new Window { Owner = this, Content = canvas, Width = 1150, Height = 630 }; host.Show();
+            var canvas = new NodeCanvas(); var host = new Window { Owner = Shell, Content = canvas, Width = 1150, Height = 630 }; host.Show();
             var prompt = new PromptList { Name = "Source", Text = "hand\nhair\ncustom user prompt", X = 40, Y = 30 };
             var source = new SourceLayer { Id = "source", Name = "Ready", X = 460, Y = 40, HasPixels = true, Width = 512, Height = 512 };
             var model = new Document { PromptLists = [prompt], Layers = [source], Connections = [new() { PromptListId = prompt.Id, LayerId = source.Id }] };
@@ -303,7 +303,7 @@ public partial class MainWindow
             prefs.Close(); prefs = null;
             var baselineColors = new Dictionary<string,string>(Preferences.Current.Colors);
             var baselineLanguage = Preferences.Current.Language;
-            prefs = new PreferencesWindow { Owner = this }; prefs.Show(); prefs.UpdateLayout();
+            prefs = new PreferencesWindow { Owner = Shell }; prefs.Show(); prefs.UpdateLayout();
             var cancelledField = Walk(prefs).OfType<TextBox>().First(); cancelledField.Text = "#123456";
             Walk(prefs).OfType<Button>().Single(b => Equals(b.Content, "Cancel")).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
             Check(Preferences.Current.Colors.SequenceEqual(baselineColors) && Preferences.Current.Language == baselineLanguage, "Cancel restores the opening palette and language without saving"); prefs = null;

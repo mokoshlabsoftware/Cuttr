@@ -75,7 +75,7 @@ public partial class MainWindow
         Range("Diameter",paintSize," px");Range("Opacity",paintOpacity,"%");
         var colorButton=Button("Pick color",()=>
         {
-            if(EffectColorPicker.Pick(this,paintColor.ToString()) is {} value)
+            if(EffectColorPicker.Pick(Shell,paintColor.ToString()) is {} value)
                 SetPaintColor((Color)ColorConverter.ConvertFromString(value));
         });
         var colorLabel=new StackPanel{Orientation=Orientation.Horizontal};

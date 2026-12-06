@@ -73,7 +73,7 @@ public sealed class WorkerClient(string? sharedDirectory=null) : IDisposable
                 token.ThrowIfCancellationRequested(); Start();
                 using var timing = UiPerformance.Measure("worker request encode");
                 var tempToken=op is "save" or "export" or "export_outlined"?id:null;
-                return Json.Encode(new { id, op, document, path, options, tempToken });
+                return Json.Encode(new { id, op, document, path, options, tempToken, documentResultFile = typeof(T) == typeof(Document) });
             },token).ConfigureAwait(false);
             var running = process!;
             bool cooperative=op=="reconstruction_preview";
@@ -131,7 +131,19 @@ public sealed class WorkerClient(string? sharedDirectory=null) : IDisposable
                 else if (kind == "error") throw new InvalidOperationException(root.GetProperty("message").GetString());
                 else if (kind == "result")
                 {
-                    var result=Json.Decode<T>(root.GetProperty("data").GetRawText());
+                    T result;
+                    if (root.TryGetProperty("documentResultFile", out var manifest) && manifest.GetBoolean())
+                    {
+                        var resultPath = Asset($"document-result-{id}.json");
+                        try
+                        {
+                            using var stream = File.OpenRead(resultPath);
+                            result = await JsonSerializer.DeserializeAsync<T>(stream, Json.Options, token).ConfigureAwait(false)
+                                ?? throw new InvalidDataException(L.Get("B1Xfkt"));
+                        }
+                        finally { File.Delete(resultPath); }
+                    }
+                    else result = Json.Decode<T>(root.GetProperty("data").GetRawText());
                     if(op=="process" && result is Document completed && completed.Metrics is {} cleanup)
                     {
                         AppLog.Write("Artifact cleanup",$"Before region outline: removed {cleanup.PreOutlineArtifactIslands} clumps / {cleanup.PreOutlineArtifactPixels} selection pixels; after ownership: removed {cleanup.ArtifactLayers} output layers / {cleanup.ArtifactPixels} source pixels. Raw SAM masks retained.");

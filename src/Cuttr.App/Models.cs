@@ -151,6 +151,8 @@ public sealed class SourceLayer
     public BezierRegion? VectorOwnershipReference { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public BezierRegion? VectorExclusion { get; set; }
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+    public BezierRegion? BrowCutout { get; set; }
     public string? ParentId { get; set; }
     public string? FolderId { get; set; }
     public bool OutputVisible { get; set; } = true;
@@ -169,6 +171,7 @@ public sealed class SourceLayer
 }
 public sealed class FillerSettings
 {
+    public bool SampleAllSides { get; set; }
     public bool SampleInterior { get; set; }
     public int SamplingRadius { get; set; } = 21;
     public int DistanceBlur { get; set; } = 20;
@@ -443,6 +446,14 @@ public sealed class BezierContour
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? DivideRing { get; set; }
     public int FillGroup { get; set; }
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)]
+    public int AlphaBoxBlur { get; set; }
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+    public int? BlurScalePercent { get; set; }
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+    public string? SurfaceDonorId { get; set; }
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)]
+    public bool SampleStrandColor { get; set; }
     public List<BezierVertex> Vertices { get; set; } = [];
 }
 public sealed record AnchorCommonArea(double Range,double Feather,List<string> Seams);

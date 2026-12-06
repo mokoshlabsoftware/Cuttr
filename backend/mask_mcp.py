@@ -3,6 +3,7 @@ import base64
 import hashlib
 import json
 import os
+from extraction_settings import cut_options, recorded_options
 from pathlib import Path
 import tempfile
 from contextlib import contextmanager
@@ -16,7 +17,8 @@ from PIL import Image, ImageChops
 from pydantic import Field
 
 from gpu_budget import GPU_LOCK
-from extraction_packages import FaceSelection, HairSelection, full_face, full_hair
+from extraction_packages import RegisteredMask, FaceSelection, HairSelection, full_face, full_hair
+from rig_extraction import BodyPlan, HeadPlan, Joint, Scalp, extract_figure, extract_head, hair_stage
 from cast_shadow import refine_shadow_evidence
 from region_expand import MAX_RADIUS
 from regions import rasterize
@@ -40,11 +42,37 @@ def command_help() -> str:
 
 @server.tool()
 def open_project_in_editor(source_path: str) -> dict:
-    """Open an existing .cuttr project in a new Cuttr window and return its process ID."""
+    """Open or select a project tab in the current Cuttr editor and return its process ID."""
     import subprocess
     project = Path(source_path)
     if not project.is_absolute() or project.suffix.lower() != '.cuttr' or not project.is_file():
         raise ValueError('Choose the absolute path of an existing .cuttr project.')
+    def open_tab():
+        if os.name != 'nt':
+            return None
+        import ctypes
+        from ctypes import wintypes
+        session = wintypes.DWORD()
+        if not ctypes.windll.kernel32.ProcessIdToSessionId(os.getpid(), ctypes.byref(session)):
+            raise ctypes.WinError()
+        pipe = rf'\\.\pipe\Cuttr.Documents.{session.value}'
+        try:
+            stream = open(pipe, 'r+b', buffering=0)
+        except FileNotFoundError:
+            return None
+        except OSError as error:
+            if error.winerror != 231:  # ERROR_PIPE_BUSY
+                raise
+            if not ctypes.windll.kernel32.WaitNamedPipeW(pipe, 10000):
+                raise ctypes.WinError()
+            stream = open(pipe, 'r+b', buffering=0)
+        with stream:
+            stream.write((json.dumps([str(project.resolve())]) + '\n').encode())
+            return dict(path=str(project.resolve()), process_id=int(stream.readline(64)))
+
+    existing = open_tab()
+    if existing is not None:
+        return existing
     build = Path(os.environ.get('CUTTR_BUILD_DIR') or ROOT.parent / 'build')
     editor = build / 'dotnet/bin/Cuttr.App/Release/net8.0-windows/Cuttr.App.exe'
     if not editor.is_file():
@@ -59,6 +87,8 @@ def open_project_in_editor(source_path: str) -> dict:
         code = process.wait(timeout=1)
     except subprocess.TimeoutExpired:
         return dict(path=str(project.resolve()), process_id=process.pid)
+    if code == 0 and (existing := open_tab()) is not None:
+        return existing
     raise RuntimeError(f'Cuttr exited during startup (exit code {code}).')
 
 
@@ -92,7 +122,9 @@ def hair_strand_extraction(source_path: str, output_dir: str, layer_id: str,
     Start with its movable_count and whether the stationary hair forms one fixed_base. Discard its
     locations. Follow each returned instruction on the returned project path and layer_id. Select
     one frontmost movable lock from the fresh image. Use fill_shape to extend its remainder before selecting again.
-    For substrands retain a visible root-to-tip trunk and extract small branches only across their fork bases.
+    After major cuts, review every lock and fixed base in isolation, including fringe, sides and rear hair.
+    Trace every visible tip to its fork, cut across the branch base, and verify separate stem and branch cushions.
+    Return named outputs for each fork or record the reviewed lock as unforked.
     Mutations require the latest registration. Native crop mask_bounds are canvas L,T,R,B.
     Surviving disconnected remainder islands become separate editable layers automatically.
     """
@@ -118,11 +150,11 @@ def hair_strand_extraction(source_path: str, output_dir: str, layer_id: str,
 @server.tool()
 def divide_eyes(source_path: str, output_dir: str, layer_id: str, map_path: str,
                 split_remainder: bool = True) -> dict:
-    """Split eyes from the face and create six parts in each of EYE_L (image-left) and EYE_R (image-right).
+    """Split eyes from the face into EYE_L (image-left) and EYE_R (image-right).
 
     Inspect each eye at native resolution. Supply a registered RGB PNG. Red labels are
     0 background, 32 sclera, 64 retina (iris), 96 pupil, 128 glint, 160 eyelash_down,
-    192 eyelash_up. Green and blue are binary full sclera and iris silhouettes.
+    192 eyelash_up, 208 eyelid_down and 224 eyelid_up. Green and blue are binary full sclera and iris silhouettes.
     Use layer or canvas dimensions, or set PNG text cuttr.eye.origin to canvas x,y.
     Surviving head remainder islands become separate layers by default.
     """
@@ -141,13 +173,7 @@ class FaceMask(TypedDict):
     bounds: NotRequired[tuple[int,int,int,int] | None]
 
 
-class ExtractionPackageResult(TypedDict):
-    path: str
-    hair: NotRequired[dict]
-    face: NotRequired[dict]
-
-
-def run_extraction_package(source_path, output_dir, *, hair=None, face=None):
+def run_extraction_package(source_path, output_dir, *, hair=None, face=None, require_eyelids=False):
     dest = existing_output_dir(output_dir)
     if hair and face and hair[0] == face[0]:
         raise ValueError('Choose distinct Hair and Head working layers.')
@@ -165,39 +191,142 @@ def run_extraction_package(source_path, output_dir, *, hair=None, face=None):
         if hair:
             result['hair'] = full_hair(engine, doc, *hair)
         if face:
-            result['face'] = full_face(engine, doc, *face)
+            result['face'] = full_face(engine, doc, *face, require_eyelids=require_eyelids)
+            if hair:
+                from rig_extraction import apply_face_crossings
+                apply_face_crossings(doc,hair[1]['locks'],result['hair'],result['face'])
         engine.validate(doc)
         result['path'] = save_new_project(engine, doc, dest, 'cuttr-extraction-')
         return result
 
 
 @server.tool()
-def full_hair_extraction(source_path: str, output_dir: str, layer_id: str, hair: HairSelection) -> ExtractionPackageResult:
+def full_hair_extraction(source_path: str, output_dir: str, layer_id: str, hair: HairSelection,
+                         hair_mask: FaceMask | None = None, scalp: Scalp | None = None) -> dict[str, object]:
     """Divide reviewed major locks front to back and detach their visible forks. Supply each lock's
     mask, remainder_fill (null for a free lock) and forks (empty for an unbranched lock). Each fork
-    needs an elliptical attachment_fill on the trunk, spanning the fork cut and cushioning its swing.
+    needs a registered attachment_fill at the fork base. Inspect every major lock and the fixed base.
+    Verify separate native cushions on both owners and record the resulting named strand IDs.
     Review final_forks on the retained group.
     Masks use document bounds for crops. Report the separated remainder elements.
     Set continue_element to select a one-based continuation in directional order.
     Each separated element remains independently editable."""
-    return run_extraction_package(source_path, output_dir, hair=(layer_id, hair))
+    if hair_mask is None and scalp is None:
+        return run_extraction_package(source_path, output_dir, hair=(layer_id, hair))
+    if not hair_mask or not scalp:
+        raise ValueError('Supply both the hair mask and the registered bald scalp.')
+    from rig_extraction import finish_forks
+    with tempfile.TemporaryDirectory(prefix='cuttr-hair-') as work:
+        engine = Engine(work)
+        doc = engine.open_layer_workspace(read_source(engine,source_path))
+        head,brows,result = hair_stage(engine,doc,layer_id,dict(hair_mask=hair_mask,scalp=scalp,hair=hair))
+        finish_forks(engine,doc,result,hair)
+        return dict(path=save_new_project(engine,doc,existing_output_dir(output_dir),'cuttr-hair-'),
+                    head_without_hair_raw=head,hair=result,eyebrows=brows['layers'],brow_source=brows)
 
 
 @server.tool()
-def full_face_extraction(source_path: str, output_dir: str, layer_id: str, face: FaceSelection) -> ExtractionPackageResult:
+def set_fill_shape_alpha_blur(source_path: str,output_dir: str,layer_id: str,fill_group: int,
+                              radius: Annotated[int,Field(ge=0,le=128)]) -> dict:
+    """Set one Fill shape group's alpha box blur in pixels. A positive radius renders that group
+    at its saved size percentage about its center before feathering. Zero restores full size. Groups are zero based."""
+    dest=existing_output_dir(output_dir)
+    with tempfile.TemporaryDirectory(prefix='cuttr-fill-blur-') as work:
+        engine=Engine(work)
+        doc=engine.open_layer_workspace(read_source(engine,source_path))
+        engine.set_fill_group_blur(doc,layer_id,fill_group,radius)
+        return dict(path=save_new_project(engine,doc,dest,'cuttr-fill-blur-'),layer_id=layer_id,
+                    fill_group=fill_group,radius=radius)
+
+
+@server.tool()
+def detailed_mouth_extraction(source_path: str, output_dir: str, layer_id: str, mouth_map: RegisteredMask) -> dict:
+    """Divide visible lips, tooth rows, gums, tongue and interior on an active mouth layer.
+    Use an 8-bit grayscale PNG: 32 upper lip, 64 lower lip, 96 upper teeth, 128 lower teeth,
+    160 tongue, 192 upper gums, 208 lower gums, 224 mouth interior, 0 surrounding skin.
+    Supply document bounds for a crop, or match the layer or canvas dimensions."""
+    from mouth_extraction import divide_mouth
+    dest = existing_output_dir(output_dir)
+    with tempfile.TemporaryDirectory(prefix='cuttr-mouth-') as work:
+        engine = Engine(work)
+        doc = engine.open_layer_workspace(read_source(engine,source_path))
+        result = divide_mouth(engine,doc,layer_id,mouth_map)
+        return dict(result,path=save_new_project(engine,doc,dest,'cuttr-mouth-'))
+
+
+@server.tool()
+def full_face_extraction(source_path: str, output_dir: str, layer_id: str, face: FaceSelection) -> dict[str, object]:
     """Divide both complete eyes, extract ears, mouth and nose, reconstruct skin and extract two brows
     from the registered reconstruction identified by owner, attachment and effect IDs. Supply reviewed
     masks and an RGB eye map for an intact face. Inspect brows with snapshot_reconstruction first."""
-    return run_extraction_package(source_path, output_dir, face=(layer_id, face))
+    return run_extraction_package(source_path, output_dir, face=(layer_id, face), require_eyelids=True)
 
 
 @server.tool()
-def full_head_extraction(source_path: str, output_dir: str, hair_layer_id: str, head_layer_id: str,
-                         hair: HairSelection, face: FaceSelection) -> ExtractionPackageResult:
-    """Run full hair and full face extraction together on the separate Hair and Head surfaces of one
-    project. Supply the same reviewed selections as full_hair_extraction and full_face_extraction.
-    Returns both sets of output IDs and a single new project after every stage succeeds."""
-    return run_extraction_package(source_path, output_dir, hair=(hair_layer_id, hair), face=(head_layer_id, face))
+def full_head_extraction(source_path: str, output_dir: str, hair_layer_id: str | None = None,
+                         head_layer_id: str | None = None, hair: HairSelection | None = None,
+                         face: FaceSelection | None = None, head: HeadPlan | None = None) -> dict[str, object]:
+    """Start an intact Head with a registered head plan. Divide Hair, reconstruct scalp and brows,
+    separate major locks, extract face including eyelids, then detach visible forks."""
+    if not head_layer_id:
+        raise ValueError('Choose the head layer to extract.')
+    if head is None and hair_layer_id and hair and face:
+        return run_extraction_package(source_path,output_dir,hair=(hair_layer_id,hair),face=(head_layer_id,face))
+    if head is None or any(v is not None for v in (hair_layer_id,hair,face)):
+        raise ValueError('Choose an intact head plan or a previously separated head package.')
+    with tempfile.TemporaryDirectory(prefix='cuttr-head-') as work:
+        engine = Engine(work)
+        doc = engine.open_layer_workspace(read_source(engine,source_path))
+        result = extract_head(engine,doc,head_layer_id,head)
+        return dict(result,path=save_new_project(engine,doc,existing_output_dir(output_dir),'cuttr-head-'))
+
+
+@server.tool()
+def plan_head_occlusions(source_path: str, layer_id: str, head: HeadPlan) -> dict:
+    """Locate strand contacts with face features. Inspect the returned canvas bounds, follow the
+    continuous stroke at each crossing, and record covers or behind on the lock before extraction."""
+    from rig_extraction import plan_head_crossings
+    with tempfile.TemporaryDirectory(prefix='cuttr-crossings-') as directory:
+        engine=Engine(directory)
+        doc=engine.open_layer_workspace(read_source(engine,source_path))
+        return dict(crossings=plan_head_crossings(engine,doc,layer_id,head))
+
+
+@server.tool()
+def plan_body_extraction(source_path: str, output_dir: str, layer_id: str, body: BodyPlan,
+                         infographic: bool = False) -> dict[str, object]:
+    """Review predicted body cuts, held items and their holders. Optionally render the numbered infographic."""
+    from rig_extraction import assess_body, body_infographic
+    assess_body(body)
+    result = dict(parts=[part['name'] for part in body['parts']]+[body['remainder']],held_items=body['held_items'],
+                  digits=[part['name'] for group in body['digits'] for part in group['parts']] if body['articulate_digits'] else [])
+    if infographic:
+        with tempfile.TemporaryDirectory(prefix='cuttr-plan-') as work:
+            engine = Engine(work)
+            doc = engine.open_layer_workspace(read_source(engine,source_path))
+            result['path'] = write_png(body_infographic(engine,doc,layer_id,body),existing_output_dir(output_dir),'body-plan-')
+    return result
+
+
+@server.tool()
+def full_head_and_body_extraction(source_path: str, output_dir: str, layer_id: str,
+                                  head_mask: FaceMask | None = None, head: HeadPlan | None = None,
+                                  body: BodyPlan | None = None, detailed_head: bool | None = None) -> dict[str, object]:
+    """Rig an intact illustration. Inspect each grip and list held_items as distinct cuts with holders.
+    Review predicted parts, offer a labeled infographic and ask about digits.
+    Pass registered masks and joint cut polylines with both owners and depth.
+    Ask whether the user wants a detailed head before planning head features. A false choice
+    keeps the separated Head intact and requires only head_mask and body. A true choice also needs head."""
+    if detailed_head is None:
+        return dict(status='needs_input',field='detailed_head',question='Would you like a detailed head cut?',
+                    choices=['Yes, extract head features','No, keep the head intact and process the body'])
+    if not head_mask or not body or detailed_head and not head:
+        raise ValueError('Supply head_mask and body, plus head when detailed_head is true.')
+    with tempfile.TemporaryDirectory(prefix='cuttr-figure-') as work:
+        engine = Engine(work)
+        doc = engine.open_layer_workspace(read_source(engine,source_path))
+        result = extract_figure(engine,doc,layer_id,head_mask,head,body,detailed_head=detailed_head)
+        return dict(result,path=save_new_project(engine,doc,existing_output_dir(output_dir),'cuttr-figure-'))
 
 
 @server.tool()
@@ -205,8 +334,8 @@ def face_extract(source_path: str, output_dir: str, layer_id: str, ears: FaceMas
                  mouth: FaceMask | None = None, nose: FaceMask | None = None, eye_map_path: str | None = None,
                  recipe_path: str | None = None) -> dict:
     """Apply the Face extract package and save a new project. Start from head no eyes, or supply
-    an eye map for an intact head. Locate ears, mouth and nose with SAM, inspect each native
-    crop, then supply three binary PNGs. Use canvas bounds for crops and null for full-frame masks.
+    an eye map for an intact head. Inspect the native artwork, generate the masks with image
+    generation, then supply three registered binary PNGs. Use canvas bounds for crops and null for full-frame masks.
     Alternatively supply a saved single-node Face extract recipe_path to apply its whole registered
     package. Create the deeper feature folder, head base, skin fill and editable reconstruction effect.
     """
@@ -243,7 +372,8 @@ def face_extract(source_path: str, output_dir: str, layer_id: str, ears: FaceMas
         if eye_map_path:
             eye_result = divide(engine,doc,layer_id,existing_mask_path(eye_map_path))
             layer_id = eye_result['remainder'][0]
-        result = extract_face(engine,doc,layer_id,masks,bundle_eyes=eye_result is not None,brow_skin_mask=brow_skin_mask)
+        result = extract_face(engine,doc,layer_id,masks,bundle_eyes=eye_result is not None,brow_skin_mask=brow_skin_mask,
+            cut_settings=recorded_options(steps[0]) if recipe_path else None)
         return dict(path=save_new_project(engine,doc,destination,'cuttr-face-'),eyes=eye_result,**result)
 
 
@@ -301,6 +431,7 @@ class ProjectLayer(TypedDict):
     outline_shape_id: str | None
     fill_shape_id: str | None
     fill_occluder_id: str | None
+    fill_group_alpha_blur: dict[str, int]
     reconstruction_ids: list[str]
     reconstruction_effects: dict[str, list[str]]
     reconstruction_source: ReconstructionSource | None
@@ -374,6 +505,8 @@ def describe_layer(layer) -> ProjectLayer:
                 merge_input_ids=list(layer.get('mergeInputs') or ()),
                 outline_shape_id=(layer.get('layerOutline') or {}).get('id'),
                 fill_shape_id=(layer.get('fillerOutline') or {}).get('id'), fill_occluder_id=layer.get('fillOccluderId'),
+                fill_group_alpha_blur={str(c.get('fillGroup',0)):c.get('alphaBoxBlur',0)
+                    for c in (layer.get('fillerOutline') or {}).get('contours',[])},
                 reconstruction_ids=[p['id'] for p in layer.get('reconstructions', [])],
                 reconstruction_effects={p['id']: [e['id'] for e in p['effects'] if e['kind']=='reconstruction']
                                         for p in layer.get('reconstructions', [])},
@@ -619,7 +752,7 @@ def snapshot_reconstruction(source_path: str, output_dir: str, layer_id: str, at
                             effect_id: str, use_effect_mask: bool = False) -> SnapshotResult:
     """Save the registered PNG at the selected reconstruction stage and its canvas bounds (L,T,R,B).
 
-    Get IDs from list_mask_layers. For SAM, pass the returned PNG to snapshot_region or create_mask.
+    Get IDs from list_mask_layers. Inspect the returned native PNG when preparing a detail mask.
     Add the returned origin to PNG-local crop bounds before extracting. use_effect_mask limits the
     source to the effect's masked output. Use the same setting for extraction.
     """
@@ -662,10 +795,15 @@ def divide_layer(source_path: str, mask_path: str, output_dir: str, layer_id: st
                  mask_bounds: tuple[int, int, int, int] | None = None,
                  island_area_percent: Annotated[float, Field(ge=0, le=100)] | None = None,
                  min_loop_area: Annotated[float, Field(ge=0, le=1000000)] | None = None,
-                 split_remainder: bool = True, first_on_top: bool = False) -> DivideResult:
+                 split_remainder: bool = True, first_on_top: bool = False,
+                 alpha_magnet_px: Annotated[int, Field(ge=0,le=64)] | None = None,
+                 outline_expansion_px: Annotated[float, Field(ge=0,le=64)] | None = None) -> DivideResult:
     """Divide a source into two named parts and save a new project.
 
-    Locate only first_name with snapshot_region, then generate its final PNG mask.
+    Generate the first part's mask from the original native crop. The alpha magnet follows
+    aligned source alpha Bézier spans within alpha_magnet_px native pixels. outline_expansion_px
+    adds source pixels along the named cut before fitting. Omitted values use Common settings.
+    Set either distance to zero to disable that adjustment.
     Register a crop using its canvas mask_bounds. Pixels outside that same mask
     form remainder_name. Keep the named part together. Each surviving remainder island becomes its own editable layer by default.
     For a limb joint, add an elliptical cushion to the continuing segment's native Fill shape
@@ -681,7 +819,7 @@ def divide_layer(source_path: str, mask_path: str, output_dir: str, layer_id: st
         pieces = engine.divide_workspace_layer(doc, layer_id, first_name, remainder_name, filename=mask,
                     space=mask_space, bounds=mask_bounds, island_area_percent=island_area_percent,
                     min_loop_area=min_loop_area, split_remainder=split_remainder, island_counts=counts,
-                    first_on_top=first_on_top)
+                    first_on_top=first_on_top,**cut_options(alpha_magnet_px=alpha_magnet_px,outline_expansion_px=outline_expansion_px))
         path = save_new_project(engine, doc, destination, 'cuttr-divide-')
         return dict(path=path, source_layer_id=layer_id, pieces=[describe_layer(piece) for piece in pieces],
                     remainder_island_count=counts[1])
@@ -698,12 +836,15 @@ class ModelPart(TypedDict):
 def divide_model(source_path: str, output_dir: str, layer_id: str, parts: list[ModelPart],
                  remainder_name: str, remainder_fill_shape: FaceMask | None = None,
                  island_area_percent: Annotated[float, Field(ge=0,le=100)] = 0,
-                 min_loop_area: Annotated[float, Field(ge=0,le=1000000)] = 1) -> DivideResult:
+                 min_loop_area: Annotated[float, Field(ge=0,le=1000000)] = 1,
+                 joints: list[Joint] | None = None,
+                 alpha_magnet_px: Annotated[int, Field(ge=0,le=64)] | None = None,
+                 outline_expansion_px: Annotated[float, Field(ge=0,le=64)] | None = None) -> DivideResult:
     """Split one model into named sibling layers in one operation. Supply name and PNG path
     for each part, front to back. Optional bounds register cropped PNGs in canvas coordinates.
     Each output has its own editable fill shape. An optional fill_shape mask extends only that output.
-    For an articulated limb, include an elliptical cushion spanning the joint cut in the continuing
-    segment's fill_shape or remainder_fill_shape. Size its depth for the intended bend.
+    For articulation, pass joints with both owner names, a cut polyline and cushion depth.
+    Each joint adds an independently editable cushion to each owner.
     Unclaimed artwork forms the remainder. Separate its surviving islands automatically."""
     from multi_division import divide_model as divide
     destination = existing_output_dir(output_dir)
@@ -713,9 +854,20 @@ def divide_model(source_path: str, output_dir: str, layer_id: str, parts: list[M
     with tempfile.TemporaryDirectory(prefix='cuttr-model-') as directory:
         engine = Engine(directory)
         doc = engine.open_layer_workspace(read_source(engine,source_path))
-        outputs,count = divide(engine,doc,layer_id,masks,remainder_name,
-            remainder_fill=checked(remainder_fill_shape) if remainder_fill_shape else None,
-            island_area_percent=island_area_percent,min_loop_area=min_loop_area)
+        if joints is not None:
+            from rig_extraction import articulated_division, validate_body_joints
+            plan = dict(parts=parts,remainder=remainder_name,remainder_fill=remainder_fill_shape,
+                        joints=joints,articulate_digits=False)
+            validate_body_joints(plan)
+            ids = articulated_division(engine,doc,layer_id,plan,island_area_percent=island_area_percent,
+                                       min_loop_area=min_loop_area,alpha_magnet_px=alpha_magnet_px,outline_expansion_px=outline_expansion_px)
+            outputs = [engine.workspace_split_target(doc,key) for key in ids.values()]
+            count = len(outputs)-len(parts)
+        else:
+            outputs,count = divide(engine,doc,layer_id,masks,remainder_name,
+                remainder_fill=checked(remainder_fill_shape) if remainder_fill_shape else None,
+                island_area_percent=island_area_percent,min_loop_area=min_loop_area,
+                **cut_options(multi=True,alpha_magnet_px=alpha_magnet_px,outline_expansion_px=outline_expansion_px))
         path = save_new_project(engine,doc,destination,'cuttr-model-')
         return dict(path=path,source_layer_id=layer_id,pieces=[describe_layer(p) for p in outputs],remainder_island_count=count)
 

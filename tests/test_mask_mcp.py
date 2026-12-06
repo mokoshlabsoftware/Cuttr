@@ -161,7 +161,14 @@ class MaskTools(unittest.IsolatedAsyncioTestCase):
                 psd = root/'layers.psd'
                 engine.export(doc, psd)
                 names = [l.name for l in PSDImage.open(psd).descendants()]
-                self.assertEqual('Head - Reconstruction 1' in names, separate)
+                self.assertIn('Head - Reconstruction 1', names)
+                archive = next(l for l in PSDImage.open(psd).descendants() if l.name=='Head - Reconstruction 1')
+                self.assertFalse(archive.visible)
+                rendered = archive.topil().convert('RGBA')
+                expected = engine.render_attachment_stack(head['reconstructions'][0],
+                    head['reconstructions'][0]['effects'], None)
+                self.assertEqual(rendered.tobytes(),expected.tobytes())
+                self.assertLess(rendered.getchannel('A').getextrema()[0],255)
             pieces = engine.divide_workspace_layer(doc, head['id'], 'Skin', 'Rest', filename=mask)
             self.assertTrue(next(l for l in doc['layers'] if l['id']==head['id'])['isLatent'])
             patch=head['reconstructions'][0]
@@ -195,7 +202,7 @@ class MaskTools(unittest.IsolatedAsyncioTestCase):
                 self.assertCountEqual(names, [name for page in wiki for name, description in page['commands']])
                 self.assertEqual(names,
                                  {'help', 'divide_model', 'divide_eyes', 'face_extract', 'hair_strand_extraction',
-                                  'full_head_extraction','full_face_extraction','full_hair_extraction','edit_fill_shape_primitive',
+                                  'plan_body_extraction','full_head_and_body_extraction','full_head_extraction','full_face_extraction','full_hair_extraction','edit_fill_shape_primitive',
                                   'create_mask', 'list_mask_layers', 'divide_layer', 'merge_layer_islands',
                                    'create_layer_folder', 'list_layer_folders', 'list_layer_vertices', 'move_layer_vertices',
                                   'set_layer_fill_shape', 'set_layer_filler', 'open_project_in_editor', 'project_open_receipt', 'inspect_layer_split', 'snapshot_region', 'separate_cast_shadow', 'refine_cast_shadow_mask',

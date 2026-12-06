@@ -43,8 +43,9 @@ internal sealed class CommandWiki : Grid
         void Filter()
         {
             string query=search.Text.Trim();
-            contents.ItemsSource=pages.Where(p=>p.Title.Contains(query,StringComparison.OrdinalIgnoreCase) ||
-                p.Commands.Any(c=>c[0].Contains(query,StringComparison.OrdinalIgnoreCase))).ToList();
+            bool Matches(string text)=>text.Contains(query,StringComparison.OrdinalIgnoreCase);
+            contents.ItemsSource=pages.Where(p=>Matches(p.Title) || Matches(p.Intro) ||
+                p.Sections.Concat(p.Commands).Any(row=>row.Any(Matches))).ToList();
             contents.SelectedIndex=contents.Items.Count>0?0:-1;
             if(contents.Items.Count==0)Show(null);
         }
@@ -60,7 +61,7 @@ internal sealed class CommandWiki : Grid
         article.Children.Clear();scroll.ScrollToTop();
         if(page==null){article.Children.Add(Line(L.Get("WkNone"),14));return;}
         article.Children.Add(Line(page.Title,24,true));article.Children.Add(Line(page.Intro,14));
-        string? example=page.Title switch{"Full head extraction"=>"head","Face, eyes and eyebrows"=>"face",
+        string? example=page.Title switch{"Full head extraction" or "Full head and body extraction"=>"head","Face, eyes and eyebrows"=>"face",
             "Hair and visible forks"=>"hair",_=>null};
         if(example!=null)article.Children.Add(new ExtractionTree(example){Margin=new(0,8,0,12)});
         if(page.Title=="Hair and visible forks")
@@ -91,7 +92,7 @@ internal sealed class CommandWiki : Grid
         {
             article.Children.Add(Line(section[0],16,true));article.Children.Add(Line(section[1],14));
         }
-        article.Children.Add(Line("MCP",17,true));
+        if(page.Commands.Length>0)article.Children.Add(Line("MCP",17,true));
         foreach(var command in page.Commands)
         {
             var key=Line(command[0],14,true);key.FontFamily=new FontFamily("Consolas");article.Children.Add(key);

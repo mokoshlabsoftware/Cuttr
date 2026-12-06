@@ -105,7 +105,7 @@ public partial class MainWindow
             var nodeBitmap = new RenderTargetBitmap((int)graph.ActualWidth, (int)graph.ActualHeight, 96, 96, PixelFormats.Pbgra32); nodeBitmap.Render(graph);
             var nodeEncoder = new PngBitmapEncoder(); nodeEncoder.Frames.Add(BitmapFrame.Create(nodeBitmap));
             using (var stream = File.Create(Path.Combine(directory, "prompt-list.png"))) nodeEncoder.Save(stream);
-            dialog = new PromptCollectionsWindow(document.PromptLists, store, document.PromptLists[0].Id) { Owner = this };
+            dialog = new PromptCollectionsWindow(document.PromptLists, store, document.PromptLists[0].Id) { Owner = Shell };
             dialog.Show(); await Dispatcher.Yield(DispatcherPriority.Render);
             Check(dialog.Selection.Count == 1 && dialog.Selection[0].Name == starter.Lists[0].Name, "Save-to-collection opens project lists with only the selected node checked");
             var saved = dialog.SaveSelection(Path.Combine(directory, "selection.cuttr-prompts"), "My body prompts");
@@ -135,7 +135,7 @@ public partial class MainWindow
             dialog.Insert += presets => graph.AddPresets(presets); addButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent)); dialog = null;
             Check(document.PromptLists.Count == priorCount + 2, "Library Add to canvas action inserts the selected lists");
             Check(!nodeActions.Children.OfType<Button>().Any(b => b.Content is "Body preset" or "Head preset"), "Body and Head presets are absent from the upper toolbar");
-            dialog = new PromptCollectionsWindow([], store, loadIntoList: true) { Owner = this };
+            dialog = new PromptCollectionsWindow([], store, loadIntoList: true) { Owner = Shell };
             dialog.Show(); await Dispatcher.Yield(DispatcherPriority.Render);
             Check(dialog.Selection.Count == 1 && dialog.Selection[0].Text == string.Join('\n', Presets.Body), "Node Load offers the built-in Body parts list from Character parts");
             var headChoice = Descendants(dialog).OfType<CheckBox>().Single(b => AutomationProperties.GetName(b) == "Include Head details");

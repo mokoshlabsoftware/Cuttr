@@ -144,6 +144,11 @@
         </DataTrigger>
       </DataTemplate.Triggers>
     </DataTemplate>
+    <ControlTemplate x:Key="DocumentTabStrip" TargetType="TabControl">
+      <ScrollViewer x:Name="TabScroll" Background="{DynamicResource PanelBrush}" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled" Focusable="False">
+        <StackPanel Orientation="Horizontal" IsItemsHost="True" KeyboardNavigation.TabNavigation="Once"/>
+      </ScrollViewer>
+    </ControlTemplate>
     <Style x:Key="LayerInspectorTabs" TargetType="TabControl">
       <Setter Property="Template">
         <Setter.Value>

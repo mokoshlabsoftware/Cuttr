@@ -5,7 +5,7 @@ public partial class MainWindow
     private void OpenPromptCollections(string? selectedId = null)
     {
         if (busy) return;
-        var dialog = new PromptCollectionsWindow(document?.PromptLists ?? [], new PromptCollectionStore(PromptCollectionStore.DefaultDirectory), selectedId, document != null) { Owner = this };
+        var dialog = new PromptCollectionsWindow(document?.PromptLists ?? [], new PromptCollectionStore(PromptCollectionStore.DefaultDirectory), selectedId, document != null) { Owner = Shell };
         dialog.Insert += presets =>
         {
             if (document == null || busy) return;
